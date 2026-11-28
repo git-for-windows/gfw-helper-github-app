@@ -240,10 +240,24 @@ module.exports = async (context, req) => {
 
             await checkPermissions()
 
-            const { guessComponentUpdateDetails, isMSYSPackage, buildsAllArchitecturesInOneRun } = require('./component-updates')
+            const {
+                guessComponentUpdateDetails, isMSYSPackage,
+                buildsAllArchitecturesInOneRun, isPackageMaintained
+            } = require('./component-updates')
             const { package_name } = deployMatch[2]
                 ? { package_name: deployMatch[2] }
                 : guessComponentUpdateDetails(req.body.issue.title, req.body.issue.body)
+
+            const buildPackage = repo !== 'MSYS2-packages' &&
+                package_name !== 'git-for-windows-keyring' &&
+                isMSYSPackage(package_name)
+                ? `mingw-w64-${package_name}` : package_name
+            if (!isPackageMaintained(buildPackage)) {
+                throw new Error(
+                    `Git for Windows does not maintain '${buildPackage}' ` +
+                    'downstream.'
+                )
+            }
 
             const isOpenSSL = package_name.replace(/^mingw-w64-/, '') === 'openssl'
             if (isOpenSSL) {
@@ -296,11 +310,9 @@ module.exports = async (context, req) => {
                     { architecture: 'i686' }
                 )
             } else if (isMSYSPackage(package_name)) {
-                if (![
-                    'msys2-runtime-3.3', 'openssh', 'libfido2', 'heimdal'
-                ].includes(package_name) &&
+                if (!['msys2-runtime-3.3', 'openssh'].includes(package_name) &&
                     !(repo === 'MSYS2-packages' &&
-                        ['libcbor', 'curl'].includes(package_name)) &&
+                        package_name === 'curl') &&
                     !req.body.issue.title.startsWith('i686:')) {
                     toTrigger.push(
                         { architecture: 'x86_64' }
@@ -320,14 +332,10 @@ module.exports = async (context, req) => {
                     { displayArchitecture: 'i686/x86_64/mingw64/arm64' }
                 )
             } else {
-                if (package_name !== 'mingw-w64-llvm') {
-                    toTrigger.push(
-                        { architecture: 'i686' },
-                        { architecture: 'x86_64' },
-                        { architecture: 'mingw64' }
-                    )
-                }
                 toTrigger.push(
+                    { architecture: 'i686' },
+                    { architecture: 'x86_64' },
+                    { architecture: 'mingw64' },
                     { architecture: 'aarch64', displayArchitecture: 'arm64' }
                 )
             }

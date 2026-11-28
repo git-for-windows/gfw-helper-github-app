@@ -59,6 +59,13 @@ still open downstream PRs; versions older than 3.5.0 are refused.
 
 **What does it do?** This triggers one ore more [GitHub workflow runs](https://github.com/git-for-windows/git-for-windows-automation/actions/workflows/build-and-deploy.yml) to build and deploy Git for Windows' [Pacman packages](https://gitforwindows.org/package-management).
 
+Only packages maintained downstream by Git for Windows can be deployed.
+Unshadowed packages, including LLVM, are refused before starting workflows.
+The maintained-package list in `GitForWindowsHelper/component-updates.js`
+must stay in sync with `update-scripts/ensure-package-is-maintained.sh` in
+the Git for Windows Automation repository:
+https://github.com/git-for-windows/git-for-windows-automation
+
 Downstream OpenSSL deployment is restricted to 3.5.*, using the version
 from the PR title or body even when `<package>` is specified explicitly.
 Both MSYS and MinGW OpenSSL deploy only for `i686`; 64-bit environments
