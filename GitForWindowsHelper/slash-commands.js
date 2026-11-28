@@ -242,7 +242,8 @@ module.exports = async (context, req) => {
 
             const {
                 guessComponentUpdateDetails, isMSYSPackage,
-                buildsAllArchitecturesInOneRun, isPackageMaintained
+                buildsAllArchitecturesInOneRun, isPackageMaintained,
+                is32BitOnlyPackage
             } = require('./component-updates')
             const { package_name } = deployMatch[2]
                 ? { package_name: deployMatch[2] }
@@ -305,15 +306,12 @@ module.exports = async (context, req) => {
                 )
 
             const toTrigger = []
-            if (isOpenSSL) {
+            if (is32BitOnlyPackage(buildPackage)) {
                 toTrigger.push(
                     { architecture: 'i686' }
                 )
             } else if (isMSYSPackage(package_name)) {
-                if (!['msys2-runtime-3.3', 'openssh'].includes(package_name) &&
-                    !(repo === 'MSYS2-packages' &&
-                        package_name === 'curl') &&
-                    !req.body.issue.title.startsWith('i686:')) {
+                if (!req.body.issue.title.startsWith('i686:')) {
                     toTrigger.push(
                         { architecture: 'x86_64' }
                     )
