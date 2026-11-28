@@ -58,7 +58,7 @@ module.exports = async (context, req) => {
 
             const {
                 guessComponentUpdateDetails, packageNeedsBothMSYSAndMINGW,
-                isMSYSPackage
+                isMSYSPackage, isPackageMaintained
             } = require('./component-updates')
             const { getPRCommitSHA } = require('./issues')
             const { package_name, version } = repo === 'msys2-runtime'
@@ -68,6 +68,12 @@ module.exports = async (context, req) => {
                 }
                 : guessComponentUpdateDetails(req.body.issue.title, req.body.issue.body)
 
+            if (package_name === 'mingw-w64-llvm') {
+                throw new Error(
+                    'LLVM updates are handled by MSYS2; /open pr is not needed.'
+                )
+            }
+
             const isOpenSSL = package_name.replace(/^mingw-w64-/, '') === 'openssl'
             if (isOpenSSL && version.localeCompare('3.5.0', undefined, { numeric: true }) < 0) {
                 throw new Error('Only OpenSSL 3.5.* updates are maintained downstream; /open pr routes newer release trains to upstream MSYS2 and refuses older versions.')
@@ -75,8 +81,9 @@ module.exports = async (context, req) => {
 
             await thumbsUp()
 
-            const upstream = package_name === 'pcre2' ||
-                (isOpenSSL && !version.startsWith('3.5.'))
+            const upstream = package_name !== 'innosetup' &&
+                (!isPackageMaintained(package_name) ||
+                    (isOpenSSL && !version.startsWith('3.5.')))
             const openPR = async (package_name, packageType) => {
                 const upstreamRepo = isMSYSPackage(package_name)
                     ? 'MSYS2-packages' : 'MINGW-packages'

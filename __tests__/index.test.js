@@ -381,9 +381,11 @@ Added the security advisory.[GNUTLS-SA-2020-07-14](security-new.html#GNUTLS-SA-2
 http://www.gnutls.org/news.html#2023-02-10`
     }
 }, async (context) => {
+    mockFetchHTML.mockReturnValueOnce('pkgver=3.7.0\n')
+        .mockReturnValueOnce('pkgver=3.7.0\n')
     expect(await index(context, context.req)).toBeUndefined()
     expect(context.res).toEqual({
-        body: `I edited the comment: appended-comment-body-existing comment body
+        body: `I handled /open pr: appended-comment-body-existing comment body
 
 The MINGW workflow run [was started](dispatched-workflow-open-pr.yml)`,
         headers: undefined,
@@ -392,7 +394,22 @@ The MINGW workflow run [was started](dispatched-workflow-open-pr.yml)`,
     expect(mockGetInstallationAccessToken).toHaveBeenCalledTimes(1)
     expect(mockGitHubApiRequestAsApp).not.toHaveBeenCalled()
     expect(dispatchedWorkflows).toHaveLength(2)
-    expect(dispatchedWorkflows.map(e => e.payload.inputs.package)).toEqual(['mingw-w64-gnutls', 'gnutls'])
+    expect(dispatchedWorkflows.map(e => e.payload.inputs)).toEqual([
+        {
+            package: 'mingw-w64-gnutls', version: '3.8.0',
+            actor: 'statler and waldorf', upstream: 'true', issue_number: '4281'
+        },
+        {
+            package: 'gnutls', version: '3.8.0',
+            actor: 'statler and waldorf', upstream: 'true', issue_number: '4281'
+        }
+    ])
+    expect(mockFetchHTML.mock.calls.map(c => c[0])).toEqual([
+        'https://raw.githubusercontent.com/msys2/' +
+            'MSYS2-packages/master/gnutls/PKGBUILD',
+        'https://raw.githubusercontent.com/msys2/' +
+            'MINGW-packages/master/mingw-w64-gnutls/PKGBUILD'
+    ])
     expect(mockGitHubApiRequest).toHaveBeenCalled()
     const patchCalls = mockGitHubApiRequest.mock.calls.filter(c => c[2] === 'PATCH')
     expect(patchCalls).toHaveLength(2)
@@ -411,6 +428,93 @@ The MSYS workflow run [was started](dispatched-workflow-open-pr.yml)`
 The MINGW workflow run [was started](dispatched-workflow-open-pr.yml)`
     })
 })
+
+for (const packageName of [
+    'heimdal', 'libcbor', 'libfido2', 'mingw-w64-pcre2'
+]) {
+    testIssueComment({
+        comment: '/open pr', note: `${packageName} upstream`
+    }, {
+        issue: {
+            number: 6546,
+            title: `${packageName}: update to 99.0.0`,
+            body: ''
+        }
+    }, async (context) => {
+        const upstreamRepo = packageName.startsWith('mingw-w64-')
+            ? 'MINGW-packages' : 'MSYS2-packages'
+        await index(context, context.req)
+        expect(context.res.status).toBeUndefined()
+        expect(mockFetchHTML.mock.calls.map(c => c[0])).toEqual([
+            `https://raw.githubusercontent.com/msys2/${upstreamRepo}` +
+                `/master/${packageName}/PKGBUILD`
+        ])
+        expect(mockSearchIssues.mock.calls.map(c => c[1])).toEqual([
+            `repo:msys2/${upstreamRepo} is:pr is:open ` +
+                packageName.replace(/^mingw-w64-/, '')
+        ])
+        expect(dispatchedWorkflows.map(e => e.payload.inputs)).toEqual([{
+            package: packageName, version: '99.0.0',
+            actor: 'statler and waldorf', upstream: 'true', issue_number: '6546'
+        }])
+    })
+}
+
+for (const [packageName, title] of [
+    ['clang', 'clang: update to 24.0.0'],
+    ['llvm', 'llvm: update to 24.0.0'],
+    ['mingw-w64-clang', 'mingw-w64-clang: update to 24.0.0'],
+    ['mingw-w64-llvm', 'mingw-w64-llvm: update to 24.0.0'],
+    ['llvm monitor', '[New llvm version] LLVM 24.0.0']
+]) {
+    testIssueComment({
+        comment: '/open pr', note: `${packageName} is maintained by MSYS2`
+    }, {
+        issue: {
+            number: 6546,
+            title,
+            body: ''
+        }
+    }, async (context) => {
+        await index(context, context.req)
+        expect(context.res.status).toBe(500)
+        expect(context.res.body).toContain(
+            'LLVM updates are handled by MSYS2; /open pr is not needed.'
+        )
+        expect(dispatchedWorkflows).toHaveLength(0)
+        expect(mockFetchHTML).not.toHaveBeenCalled()
+        expect(mockSearchIssues).not.toHaveBeenCalled()
+        const reactions = mockGitHubApiRequest.mock.calls.filter(c =>
+            c[2] === 'POST' && c[3].endsWith('/reactions')
+        )
+        expect(reactions.map(c => c[4].content)).toEqual(['confused'])
+    })
+}
+
+for (const [packageName, targets] of [
+    ['curl', ['mingw-w64-curl', 'curl']],
+    ['openssh', ['openssh']],
+    ['innosetup', ['innosetup']]
+]) {
+    testIssueComment({
+        comment: '/open pr', note: `${packageName} downstream`
+    }, {
+        issue: {
+            title: `${packageName}: update to 99.0.0`,
+            body: ''
+        }
+    }, async (context) => {
+        await index(context, context.req)
+        expect(context.res.status).toBeUndefined()
+        expect(mockFetchHTML).not.toHaveBeenCalled()
+        expect(dispatchedWorkflows.map(e => e.payload.inputs)).toEqual(
+            targets.map(package_name => ({
+                package: package_name, version: '99.0.0',
+                actor: 'statler and waldorf'
+            }))
+        )
+    })
+}
 
 testIssueComment({ comment: '/open pr', note: 'OpenSSL downstream' }, {
     issue: {
