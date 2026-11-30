@@ -484,6 +484,12 @@ for (const [packageName, title] of [
         expect(dispatchedWorkflows).toHaveLength(0)
         expect(mockFetchHTML).not.toHaveBeenCalled()
         expect(mockSearchIssues).not.toHaveBeenCalled()
+        const comments = mockGitHubApiRequest.mock.calls.filter(c =>
+            c[2] === 'POST' && c[3].endsWith('/issues/6546/comments')
+        )
+        expect(comments.map(c => c[4].body)).toEqual([
+            'LLVM updates are handled by MSYS2; /open pr is not needed.'
+        ])
         const reactions = mockGitHubApiRequest.mock.calls.filter(c =>
             c[2] === 'POST' && c[3].endsWith('/reactions')
         )
@@ -1227,6 +1233,12 @@ for (const [command, packageName, repo] of [
         expect(mockGitHubApiRequest.mock.calls.some(c =>
             c[2] === 'GET' && c[3].endsWith('/pulls/74')
         )).toBe(false)
+        const comments = mockGitHubApiRequest.mock.calls.filter(c =>
+            c[2] === 'POST' && c[3].endsWith('/issues/74/comments')
+        )
+        expect(comments.map(c => c[4].body)).toEqual([
+            `Git for Windows does not maintain '${packageName}' downstream.`
+        ])
         const reactions = mockGitHubApiRequest.mock.calls.filter(c =>
             c[2] === 'POST' && c[3].endsWith('/reactions')
         )

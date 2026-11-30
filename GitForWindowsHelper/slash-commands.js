@@ -50,6 +50,14 @@ module.exports = async (context, req) => {
 
     const thumbsUp = async () => react('+1')
 
+    const refuse = async message => {
+        const { addIssueComment } = require('./issues')
+        await addIssueComment(
+            context, await getToken(), owner, repo, issueNumber, message
+        )
+        throw new Error(message)
+    }
+
     try {
         if (command === '/open pr') {
             if (owner !== activeOrg || !['git', 'msys2-runtime'].includes(repo)) return `Ignoring ${command} in unexpected repo: ${commentURL}`
@@ -69,7 +77,7 @@ module.exports = async (context, req) => {
                 : guessComponentUpdateDetails(req.body.issue.title, req.body.issue.body)
 
             if (package_name === 'mingw-w64-llvm') {
-                throw new Error(
+                await refuse(
                     'LLVM updates are handled by MSYS2; /open pr is not needed.'
                 )
             }
@@ -261,7 +269,7 @@ module.exports = async (context, req) => {
                 isMSYSPackage(package_name)
                 ? `mingw-w64-${package_name}` : package_name
             if (!isPackageMaintained(buildPackage)) {
-                throw new Error(
+                await refuse(
                     `Git for Windows does not maintain '${buildPackage}' ` +
                     'downstream.'
                 )
