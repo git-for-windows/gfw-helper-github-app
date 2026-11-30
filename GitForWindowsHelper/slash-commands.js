@@ -332,7 +332,8 @@ module.exports = async (context, req) => {
                     )
                 }
 
-                if (package_name !== 'msys2-runtime' && package_name !== 'pcre2' && package_name !== 'bash') {
+                if (package_name !== 'msys2-runtime' &&
+                    package_name !== 'bash') {
                     toTrigger.push(
                         { architecture: 'i686' }
                     )
