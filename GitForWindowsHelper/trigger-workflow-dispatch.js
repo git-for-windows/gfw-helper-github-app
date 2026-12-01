@@ -44,7 +44,7 @@ const triggerWorkflowDispatch = async (context, token, owner, repo, workflow_id,
         token,
         'POST',
         `/repos/${owner}/${repo}/actions/workflows/${workflow_id}/dispatches`,
-        { ref, inputs, return_run_details: true }
+        { ref, inputs }
     )
 
     // If the API returned run details (200), use them directly

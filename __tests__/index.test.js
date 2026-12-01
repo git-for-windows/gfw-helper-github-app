@@ -118,7 +118,7 @@ let mockGitHubApiRequest = vi.fn((
             payload
         })
         // Exercise the 204 fallback path for upload-snapshot.yml
-        if (payload?.return_run_details && match[1] !== 'upload-snapshot.yml') return {
+        if (match[1] !== 'upload-snapshot.yml') return {
             workflow_run_id: 12345,
             run_url: `https://api.github.com/repos/test/test/actions/runs/12345`,
             html_url: `dispatched-workflow-${match[1]}`
@@ -1442,8 +1442,7 @@ The \`git-artifacts-mingw64\` workflow run [was started](dispatched-workflow-git
                 inputs: {
                     architecture: 'i686',
                     tag_git_workflow_run_id: "4322343196"
-                },
-                return_run_details: true
+                }
             }
         ])
     } catch (e) {
@@ -1786,8 +1785,7 @@ test('the fourth completed `git-artifacts-<arch>` check-run triggers an `upload-
                     git_artifacts_i686_workflow_run_id: "13010015938",
                     git_artifacts_x86_64_workflow_run_id: "13010015190",
                     git_artifacts_mingw64_workflow_run_id: "13010017042"
-                },
-                return_run_details: true
+                }
             }
         ])
     } catch (e) {
