@@ -51,6 +51,34 @@ const isMSYSPackage = package_name => {
         && !package_name.startsWith('mingw-w64-')
 }
 
+// Git for Windows Automation is the source of truth for the combined list:
+// update-scripts/ensure-package-is-maintained.sh in
+// https://github.com/git-for-windows/git-for-windows-automation
+const is32BitOnlyPackage = package_name => [
+    'curl',
+    'msys2-runtime-3.3',
+    'openssh',
+    'openssl',
+    'mingw-w64-openssl'
+].includes(package_name)
+
+const isPackageMaintained = package_name => [
+    'bash',
+    'git-extra',
+    'git-for-windows-keyring',
+    'msys2-runtime',
+    'pkgconf',
+    'mingw-w64-busybox',
+    'mingw-w64-curl',
+    'mingw-w64-cv2pdb',
+    'mingw-w64-git',
+    'mingw-w64-git-credential-manager',
+    'mingw-w64-git-lfs',
+    'mingw-w64-git-sizer',
+    'mingw-w64-wintoast',
+    'mingw-w64-xpdf-tools'
+].includes(package_name) || is32BitOnlyPackage(package_name)
+
 const packageNeedsBothMSYSAndMINGW = package_name => {
     return ['openssl', 'curl', 'gnutls', 'pcre2'].includes(package_name)
 }
@@ -208,6 +236,8 @@ module.exports = {
     guessReleaseNotes,
     prettyPackageName,
     isMSYSPackage,
+    isPackageMaintained,
+    is32BitOnlyPackage,
     packageNeedsBothMSYSAndMINGW,
     buildsAllArchitecturesInOneRun,
     getMissingDeployments
