@@ -343,13 +343,12 @@ module.exports = async (context, req) => {
                 // `clangarm64`) for these packages; see the predicate's
                 // definition for details.
                 toTrigger.push(
-                    { displayArchitecture: 'i686/x86_64/mingw64/arm64' }
+                    { displayArchitecture: 'i686/x86_64/arm64' }
                 )
             } else {
                 toTrigger.push(
                     { architecture: 'i686' },
                     { architecture: 'x86_64' },
-                    { architecture: 'mingw64' },
                     { architecture: 'aarch64', displayArchitecture: 'arm64' }
                 )
             }
