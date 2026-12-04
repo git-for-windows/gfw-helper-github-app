@@ -118,7 +118,7 @@ let mockGitHubApiRequest = vi.fn((
             payload
         })
         // Exercise the 204 fallback path for upload-snapshot.yml
-        if (payload?.return_run_details && match[1] !== 'upload-snapshot.yml') return {
+        if (match[1] !== 'upload-snapshot.yml') return {
             workflow_run_id: 12345,
             run_url: `https://api.github.com/repos/test/test/actions/runs/12345`,
             html_url: `dispatched-workflow-${match[1]}`
@@ -380,9 +380,11 @@ Added the security advisory.[GNUTLS-SA-2020-07-14](security-new.html#GNUTLS-SA-2
 http://www.gnutls.org/news.html#2023-02-10`
     }
 }, async (context) => {
+    mockFetchHTML.mockReturnValueOnce('pkgver=3.7.0\n')
+        .mockReturnValueOnce('pkgver=3.7.0\n')
     expect(await index(context, context.req)).toBeUndefined()
     expect(context.res).toEqual({
-        body: `I edited the comment: appended-comment-body-existing comment body
+        body: `I handled /open pr: appended-comment-body-existing comment body
 
 The MINGW workflow run [was started](dispatched-workflow-open-pr.yml)`,
         headers: undefined,
@@ -391,7 +393,22 @@ The MINGW workflow run [was started](dispatched-workflow-open-pr.yml)`,
     expect(mockGetInstallationAccessToken).toHaveBeenCalledTimes(1)
     expect(mockGitHubApiRequestAsApp).not.toHaveBeenCalled()
     expect(dispatchedWorkflows).toHaveLength(2)
-    expect(dispatchedWorkflows.map(e => e.payload.inputs.package)).toEqual(['mingw-w64-gnutls', 'gnutls'])
+    expect(dispatchedWorkflows.map(e => e.payload.inputs)).toEqual([
+        {
+            package: 'mingw-w64-gnutls', version: '3.8.0',
+            actor: 'statler and waldorf', upstream: 'true', issue_number: '4281'
+        },
+        {
+            package: 'gnutls', version: '3.8.0',
+            actor: 'statler and waldorf', upstream: 'true', issue_number: '4281'
+        }
+    ])
+    expect(mockFetchHTML.mock.calls.map(c => c[0])).toEqual([
+        'https://raw.githubusercontent.com/msys2/' +
+            'MSYS2-packages/master/gnutls/PKGBUILD',
+        'https://raw.githubusercontent.com/msys2/' +
+            'MINGW-packages/master/mingw-w64-gnutls/PKGBUILD'
+    ])
     expect(mockGitHubApiRequest).toHaveBeenCalled()
     const patchCalls = mockGitHubApiRequest.mock.calls.filter(c => c[2] === 'PATCH')
     expect(patchCalls).toHaveLength(2)
@@ -410,6 +427,99 @@ The MSYS workflow run [was started](dispatched-workflow-open-pr.yml)`
 The MINGW workflow run [was started](dispatched-workflow-open-pr.yml)`
     })
 })
+
+for (const packageName of [
+    'heimdal', 'libcbor', 'libfido2', 'mingw-w64-pcre2'
+]) {
+    testIssueComment({
+        comment: '/open pr', note: `${packageName} upstream`
+    }, {
+        issue: {
+            number: 6546,
+            title: `${packageName}: update to 99.0.0`,
+            body: ''
+        }
+    }, async (context) => {
+        const upstreamRepo = packageName.startsWith('mingw-w64-')
+            ? 'MINGW-packages' : 'MSYS2-packages'
+        await index(context, context.req)
+        expect(context.res.status).toBeUndefined()
+        expect(mockFetchHTML.mock.calls.map(c => c[0])).toEqual([
+            `https://raw.githubusercontent.com/msys2/${upstreamRepo}` +
+                `/master/${packageName}/PKGBUILD`
+        ])
+        expect(mockSearchIssues.mock.calls.map(c => c[1])).toEqual([
+            `repo:msys2/${upstreamRepo} is:pr is:open ` +
+                packageName.replace(/^mingw-w64-/, '')
+        ])
+        expect(dispatchedWorkflows.map(e => e.payload.inputs)).toEqual([{
+            package: packageName, version: '99.0.0',
+            actor: 'statler and waldorf', upstream: 'true', issue_number: '6546'
+        }])
+    })
+}
+
+for (const [packageName, title] of [
+    ['clang', 'clang: update to 24.0.0'],
+    ['llvm', 'llvm: update to 24.0.0'],
+    ['mingw-w64-clang', 'mingw-w64-clang: update to 24.0.0'],
+    ['mingw-w64-llvm', 'mingw-w64-llvm: update to 24.0.0'],
+    ['llvm monitor', '[New llvm version] LLVM 24.0.0']
+]) {
+    testIssueComment({
+        comment: '/open pr', note: `${packageName} is maintained by MSYS2`
+    }, {
+        issue: {
+            number: 6546,
+            title,
+            body: ''
+        }
+    }, async (context) => {
+        await index(context, context.req)
+        expect(context.res.status).toBe(500)
+        expect(context.res.body).toContain(
+            'LLVM updates are handled by MSYS2; /open pr is not needed.'
+        )
+        expect(dispatchedWorkflows).toHaveLength(0)
+        expect(mockFetchHTML).not.toHaveBeenCalled()
+        expect(mockSearchIssues).not.toHaveBeenCalled()
+        const comments = mockGitHubApiRequest.mock.calls.filter(c =>
+            c[2] === 'POST' && c[3].endsWith('/issues/6546/comments')
+        )
+        expect(comments.map(c => c[4].body)).toEqual([
+            'LLVM updates are handled by MSYS2; /open pr is not needed.'
+        ])
+        const reactions = mockGitHubApiRequest.mock.calls.filter(c =>
+            c[2] === 'POST' && c[3].endsWith('/reactions')
+        )
+        expect(reactions.map(c => c[4].content)).toEqual(['confused'])
+    })
+}
+
+for (const [packageName, targets] of [
+    ['curl', ['mingw-w64-curl', 'curl']],
+    ['openssh', ['openssh']],
+    ['innosetup', ['innosetup']]
+]) {
+    testIssueComment({
+        comment: '/open pr', note: `${packageName} downstream`
+    }, {
+        issue: {
+            title: `${packageName}: update to 99.0.0`,
+            body: ''
+        }
+    }, async (context) => {
+        await index(context, context.req)
+        expect(context.res.status).toBeUndefined()
+        expect(mockFetchHTML).not.toHaveBeenCalled()
+        expect(dispatchedWorkflows.map(e => e.payload.inputs)).toEqual(
+            targets.map(package_name => ({
+                package: package_name, version: '99.0.0',
+                actor: 'statler and waldorf'
+            }))
+        )
+    })
+}
 
 testIssueComment({ comment: '/open pr', note: 'OpenSSL downstream' }, {
     issue: {
@@ -771,7 +881,7 @@ mockRequire('../GitForWindowsHelper/check-runs', {
 testIssueComment('/deploy', {
     issue: {
         number: 86,
-        title: 'gnutls: update to 3.8.0',
+        title: 'pkgconf: update to 3.8.0',
         body: 'This closes https://github.com/git-for-windows/git/issues/4281',
         pull_request: {
             html_url: 'https://github.com/git-for-windows/MSYS2-packages/pull/86'
@@ -904,10 +1014,6 @@ for (const [command, titlePrefix] of [
 
 for (const [command, packageName] of [
     ['/deploy', 'openssh'],
-    ['/deploy libfido2', 'libfido2'],
-    ['/deploy heimdal', 'heimdal'],
-    ['/deploy', 'libcbor'],
-    ['/deploy libcbor', 'libcbor'],
     ['/deploy', 'curl'],
     ['/deploy curl', 'curl']
 ]) {
@@ -934,24 +1040,6 @@ for (const [command, packageName] of [
         }])
     })
 }
-
-testIssueComment({ comment: '/deploy libcbor', note: 'MinGW alias' }, {
-    issue: {
-        number: 74,
-        title: 'mingw-w64-libcbor: update to 1.2.3',
-        body: '',
-        pull_request: {
-            html_url: 'https://github.com/git-for-windows/' +
-                'MINGW-packages/pull/74'
-        }
-    },
-    repository: { name: 'MINGW-packages' }
-}, async (context) => {
-    await index(context, context.req)
-    expect(context.res.status).toBeUndefined()
-    expect(dispatchedWorkflows.map(e => e.payload.inputs.architecture))
-        .toEqual(['i686', 'x86_64'])
-})
 
 testIssueComment('/deploy mingw-w64-git-credential-manager', {
     issue: {
@@ -1114,72 +1202,55 @@ The workflow run [was started](dispatched-workflow-build-and-deploy.yml).`)
     expect(dispatchedWorkflows.map(e => e.payload.inputs.architecture)).toEqual(['i686'])
 })
 
-testIssueComment('/deploy mingw-w64-llvm', {
-    issue: {
-        number: 115,
-        title: 'clang: update to 18.1.6',
-        body: '',
-        pull_request: {
-            html_url: 'https://github.com/git-for-windows/MINGW-packages/pull/115'
-        }
-    },
-    repository: {
-        name: 'MINGW-packages'
-    }
-}, async (context) => {
-    expect(await index(context, context.req)).toBeUndefined()
-    expect(context.res.body).toEqual(`I edited the comment: appended-comment-body-existing comment body
-
-The workflow run [was started](dispatched-workflow-build-and-deploy.yml).`)
-    expect(mockQueueCheckRun).toHaveBeenCalledTimes(1)
-    expect(mockUpdateCheckRun).toHaveBeenCalledTimes(1)
-    expect(dispatchedWorkflows.map(e => e.payload.inputs.architecture)).toEqual(['aarch64'])
-})
-
-testIssueComment('/deploy', {
-    issue: {
-        number: 115,
-        title: 'clang: update to 18.1.6',
-        body: '',
-        pull_request: {
-            html_url: 'https://github.com/git-for-windows/MINGW-packages/pull/115'
-        }
-    },
-    repository: {
-        name: 'MINGW-packages'
-    }
-}, async (context) => {
-    expect(await index(context, context.req)).toBeUndefined()
-    expect(context.res.body).toEqual(`I edited the comment: appended-comment-body-existing comment body
-
-The workflow run [was started](dispatched-workflow-build-and-deploy.yml).`)
-    expect(mockQueueCheckRun).toHaveBeenCalledTimes(1)
-    expect(mockUpdateCheckRun).toHaveBeenCalledTimes(1)
-    expect(dispatchedWorkflows.map(e => e.payload.inputs.architecture)).toEqual(['aarch64'])
-    expect(dispatchedWorkflows.map(e => e.payload.inputs.package)).toEqual(['mingw-w64-llvm'])
-})
-
-testIssueComment('/deploy libkbsa', {
-    issue: {
-        number: 153,
-        title: 'i686: build newest version of libksba, because gnupg requires at least v1.6.3',
-        body: 'I just tried to deploy gnupg v2.4.4 but it failed in the deploy-i686 job because of an outdated libksba package. We used to benefit from MSYS2\'s updates, but for the i686 variant there are no more updates of the MSYS packages, therefore we have to build it ourselves now.',
-        pull_request: {
-            html_url: 'https://github.com/git-for-windows/MSYS2-packages/pull/153'
-        }
-    },
-    repository: {
-        name: 'MSYS2-packages'
-    }
-}, async (context) => {
-    expect(await index(context, context.req)).toBeUndefined()
-    expect(context.res.body).toEqual(`I edited the comment: appended-comment-body-existing comment body
-
-The workflow run [was started](dispatched-workflow-build-and-deploy.yml).`)
-    expect(mockQueueCheckRun).toHaveBeenCalledTimes(1)
-    expect(mockUpdateCheckRun).toHaveBeenCalledTimes(1)
-    expect(dispatchedWorkflows.map(e => e.payload.inputs.architecture)).toEqual(['i686'])
-})
+for (const [command, packageName, repo] of [
+    ['/deploy mingw-w64-llvm', 'mingw-w64-llvm', 'MINGW-packages'],
+    ['/deploy llvm', 'mingw-w64-llvm', 'MINGW-packages'],
+    ['/deploy', 'mingw-w64-llvm', 'MINGW-packages'],
+    ['/deploy libfido2', 'libfido2', 'MSYS2-packages'],
+    ['/deploy heimdal', 'heimdal', 'MSYS2-packages'],
+    ['/deploy', 'libcbor', 'MSYS2-packages'],
+    ['/deploy libcbor', 'mingw-w64-libcbor', 'MINGW-packages'],
+    ['/deploy', 'gnutls', 'MSYS2-packages'],
+    ['/deploy gnupg', 'gnupg', 'MSYS2-packages'],
+    ['/deploy libkbsa', 'libkbsa', 'MSYS2-packages']
+]) {
+    testIssueComment({
+        comment: command, note: `${packageName} unmaintained`
+    }, {
+        issue: {
+            number: 74,
+            title: `${packageName === 'mingw-w64-llvm'
+                ? 'clang' : packageName}: update to 18.1.6`,
+            body: '',
+            pull_request: {
+                html_url: `https://github.com/git-for-windows/${repo}/pull/74`
+            }
+        },
+        repository: { name: repo }
+    }, async (context) => {
+        await index(context, context.req)
+        expect(context.res.status).toBe(500)
+        expect(context.res.body).toContain(
+            `Git for Windows does not maintain '${packageName}' downstream.`
+        )
+        expect(mockQueueCheckRun).not.toHaveBeenCalled()
+        expect(mockUpdateCheckRun).not.toHaveBeenCalled()
+        expect(dispatchedWorkflows).toHaveLength(0)
+        expect(mockGitHubApiRequest.mock.calls.some(c =>
+            c[2] === 'GET' && c[3].endsWith('/pulls/74')
+        )).toBe(false)
+        const comments = mockGitHubApiRequest.mock.calls.filter(c =>
+            c[2] === 'POST' && c[3].endsWith('/issues/74/comments')
+        )
+        expect(comments.map(c => c[4].body)).toEqual([
+            `Git for Windows does not maintain '${packageName}' downstream.`
+        ])
+        const reactions = mockGitHubApiRequest.mock.calls.filter(c =>
+            c[2] === 'POST' && c[3].endsWith('/reactions')
+        )
+        expect(reactions.map(c => c[4].content)).toEqual(['confused'])
+    })
+}
 
 const missingURL = 'https://raw.githubusercontent.com/git-for-windows/pacman-repo/refs/heads/x86_64/mingw-w64-ucrt-x86_64-git-lfs-3.4.0-1-any.pkg.tar.xz'
 const mockDoesURLReturn404 = vi.fn(url => url === missingURL)
@@ -1376,8 +1447,7 @@ The \`git-artifacts-aarch64\` workflow run [was started](dispatched-workflow-git
                 inputs: {
                     architecture: 'i686',
                     tag_git_workflow_run_id: "4322343196"
-                },
-                return_run_details: true
+                }
             }
         ])
     } catch (e) {
@@ -1712,8 +1782,7 @@ test('three completed artifact builds trigger an upload-snapshot', async () => {
                     git_artifacts_aarch64_workflow_run_id: "13010016895",
                     git_artifacts_i686_workflow_run_id: "13010015938",
                     git_artifacts_x86_64_workflow_run_id: "13010015190"
-                },
-                return_run_details: true
+                }
             }
         ])
     } catch (e) {

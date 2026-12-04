@@ -50,6 +50,14 @@ module.exports = async (context, req) => {
 
     const thumbsUp = async () => react('+1')
 
+    const refuse = async message => {
+        const { addIssueComment } = require('./issues')
+        await addIssueComment(
+            context, await getToken(), owner, repo, issueNumber, message
+        )
+        throw new Error(message)
+    }
+
     try {
         if (command === '/open pr') {
             if (owner !== activeOrg || !['git', 'msys2-runtime'].includes(repo)) return `Ignoring ${command} in unexpected repo: ${commentURL}`
@@ -58,7 +66,7 @@ module.exports = async (context, req) => {
 
             const {
                 guessComponentUpdateDetails, packageNeedsBothMSYSAndMINGW,
-                isMSYSPackage
+                isMSYSPackage, isPackageMaintained
             } = require('./component-updates')
             const { getPRCommitSHA } = require('./issues')
             const { package_name, version } = repo === 'msys2-runtime'
@@ -68,6 +76,12 @@ module.exports = async (context, req) => {
                 }
                 : guessComponentUpdateDetails(req.body.issue.title, req.body.issue.body)
 
+            if (package_name === 'mingw-w64-llvm') {
+                await refuse(
+                    'LLVM updates are handled by MSYS2; /open pr is not needed.'
+                )
+            }
+
             const isOpenSSL = package_name.replace(/^mingw-w64-/, '') === 'openssl'
             if (isOpenSSL && version.localeCompare('3.5.0', undefined, { numeric: true }) < 0) {
                 throw new Error('Only OpenSSL 3.5.* updates are maintained downstream; /open pr routes newer release trains to upstream MSYS2 and refuses older versions.')
@@ -75,8 +89,9 @@ module.exports = async (context, req) => {
 
             await thumbsUp()
 
-            const upstream = package_name === 'pcre2' ||
-                (isOpenSSL && !version.startsWith('3.5.'))
+            const upstream = package_name !== 'innosetup' &&
+                (!isPackageMaintained(package_name) ||
+                    (isOpenSSL && !version.startsWith('3.5.')))
             const openPR = async (package_name, packageType) => {
                 const upstreamRepo = isMSYSPackage(package_name)
                     ? 'MSYS2-packages' : 'MINGW-packages'
@@ -240,10 +255,25 @@ module.exports = async (context, req) => {
 
             await checkPermissions()
 
-            const { guessComponentUpdateDetails, isMSYSPackage, buildsAllArchitecturesInOneRun } = require('./component-updates')
+            const {
+                guessComponentUpdateDetails, isMSYSPackage,
+                buildsAllArchitecturesInOneRun, isPackageMaintained,
+                is32BitOnlyPackage
+            } = require('./component-updates')
             const { package_name } = deployMatch[2]
                 ? { package_name: deployMatch[2] }
                 : guessComponentUpdateDetails(req.body.issue.title, req.body.issue.body)
+
+            const buildPackage = repo !== 'MSYS2-packages' &&
+                package_name !== 'git-for-windows-keyring' &&
+                isMSYSPackage(package_name)
+                ? `mingw-w64-${package_name}` : package_name
+            if (!isPackageMaintained(buildPackage)) {
+                await refuse(
+                    `Git for Windows does not maintain '${buildPackage}' ` +
+                    'downstream.'
+                )
+            }
 
             const isOpenSSL = package_name.replace(/^mingw-w64-/, '') === 'openssl'
             if (isOpenSSL) {
@@ -291,23 +321,19 @@ module.exports = async (context, req) => {
                 )
 
             const toTrigger = []
-            if (isOpenSSL) {
+            if (is32BitOnlyPackage(buildPackage)) {
                 toTrigger.push(
                     { architecture: 'i686' }
                 )
             } else if (isMSYSPackage(package_name)) {
-                if (![
-                    'msys2-runtime-3.3', 'openssh', 'libfido2', 'heimdal'
-                ].includes(package_name) &&
-                    !(repo === 'MSYS2-packages' &&
-                        ['libcbor', 'curl'].includes(package_name)) &&
-                    !req.body.issue.title.startsWith('i686:')) {
+                if (!req.body.issue.title.startsWith('i686:')) {
                     toTrigger.push(
                         { architecture: 'x86_64' }
                     )
                 }
 
-                if (package_name !== 'msys2-runtime' && package_name !== 'pcre2' && package_name !== 'bash') {
+                if (package_name !== 'msys2-runtime' &&
+                    package_name !== 'bash') {
                     toTrigger.push(
                         { architecture: 'i686' }
                     )
@@ -320,13 +346,9 @@ module.exports = async (context, req) => {
                     { displayArchitecture: 'i686/x86_64/arm64' }
                 )
             } else {
-                if (package_name !== 'mingw-w64-llvm') {
-                    toTrigger.push(
-                        { architecture: 'i686' },
-                        { architecture: 'x86_64' }
-                    )
-                }
                 toTrigger.push(
+                    { architecture: 'i686' },
+                    { architecture: 'x86_64' },
                     { architecture: 'aarch64', displayArchitecture: 'arm64' }
                 )
             }
