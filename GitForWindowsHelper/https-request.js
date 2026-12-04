@@ -15,7 +15,7 @@ const httpsRequest = async (context, hostname, method, requestPath, body, header
     if (body) {
         if (typeof body === 'object') body = JSON.stringify(body)
         headers['Content-Type'] = 'application/json'
-        headers['Content-Length'] = body.length
+        headers['Content-Length'] = Buffer.byteLength(body, 'utf8')
     }
     const options = {
         port: 443,
