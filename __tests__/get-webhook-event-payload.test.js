@@ -7,7 +7,10 @@ const source = readFileSync(
 ).replace(/^#!.*\n/, '')
 const epoch = Date.parse('2026-12-08T09:00:00Z')
 
-const runScript = async (base, offsets, cursors, eventOffset) => {
+const runScript = async (
+    base, offsets, cursors, eventOffset,
+    args = ['--event-type=check_run', `--date=${new Date(epoch).toISOString()}`]
+) => {
     const delivery = (id, time) => ({
         id: base + BigInt(id) <= BigInt(Number.MAX_SAFE_INTEGER)
             ? Number(base + BigInt(id)) : base + BigInt(id),
@@ -28,9 +31,7 @@ const runScript = async (base, offsets, cursors, eventOffset) => {
     })
     const output = { log: vi.fn(), error: vi.fn() }
     const process = {
-        argv: ['node', 'get-webhook-event-payload.js',
-            '--event-type=check_run',
-            `--date=${new Date(epoch).toISOString()}`],
+        argv: ['node', 'get-webhook-event-payload.js', ...args],
         env: {}
     }
     await runInNewContext(source, {
@@ -39,6 +40,15 @@ const runScript = async (base, offsets, cursors, eventOffset) => {
         require: path => {
             if (path === 'fs') return {
                 readFileSync: () => JSON.stringify({ Values: {} })
+            }
+            if (path === './GitForWindowsHelper/github-api-request') {
+                return async (_context, token, method, path) => {
+                    expect([token, method, path]).toEqual([
+                        null, 'GET',
+                        '/repos/git-for-windows/git/check-runs/147281821813'
+                    ])
+                    return { completed_at: new Date(epoch).toISOString() }
+                }
             }
             expect(path).toBe('./GitForWindowsHelper/github-api-request-as-app')
             return request
@@ -79,4 +89,12 @@ test('backtrack after overshooting and a repeated page', async () => {
         [[399, 399000], [200, 200000]],
         [[-400, -400000]]
     ], [undefined, 300, 300, 500, 399, 199], 200)
+})
+
+test('find check-run deliveries from a URL', async () => {
+    await runScript(9007199254740993000n, [
+        [[0, 0], [-400, -400000]]
+    ], [undefined], 0, [
+        'https://github.com/git-for-windows/git/runs/147281821813'
+    ])
 })

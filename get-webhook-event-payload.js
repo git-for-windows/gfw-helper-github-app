@@ -24,6 +24,21 @@
             continue
         }
 
+        const checkRunCompletedMatch = option.match(
+            /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/runs\/(\d+)$/
+        )
+        if (checkRunCompletedMatch) {
+            eventType = 'check_run'
+            const githubRequest = require(
+                './GitForWindowsHelper/github-api-request'
+            )
+            const [owner, repo, check_run_id] = checkRunCompletedMatch.slice(1)
+            const checkRun = await githubRequest(console, null, 'GET',
+                `/repos/${owner}/${repo}/check-runs/${check_run_id}`)
+            aroundDate = new Date(checkRun.completed_at)
+            continue
+        }
+
         const optionWithArgument = option.match(/^(--[^=]+)=(.*)$/)
         if (optionWithArgument) {
             option = optionWithArgument[1]
