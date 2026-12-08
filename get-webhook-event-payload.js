@@ -2,6 +2,8 @@
 
 (async () => {
     const fs = require('fs')
+    const stringifyBigInt = (_, value) =>
+        typeof value === 'bigint' ? JSON.rawJSON(value.toString()) : value
 
     let eventType = undefined
     let aroundDate = undefined
@@ -65,6 +67,7 @@
     const getAtCursor = async cursor => {
         const answer = await gitHubRequestAsApp(console, 'GET', `/app/hook/deliveries?per_page=30${cursor ? `&cursor=${cursor}` : ''}`)
         answer.forEach(e => {
+            e.id = BigInt(e.id)
             e.epoch = (new Date(e.delivered_at)).getTime()
         })
         // sort newest to oldest
@@ -97,25 +100,35 @@
                 tooNew = answer.oldest
 
                 const previousAnswer = answer
-                let rate = (answer.newest.id - answer.oldest.id) / (answer.newest.epoch - answer.oldest.epoch)
-                let cursor = Math.floor(answer.oldest.id - rate * (answer.oldest.epoch - until))
+                const idSpan = answer.newest.id - answer.oldest.id
+                let timeSpan = BigInt(answer.newest.epoch - answer.oldest.epoch)
+                let cursor = (answer.oldest.id * timeSpan -
+                    idSpan * BigInt(answer.oldest.epoch - until)) / timeSpan
                 for (;;) {
                     answer = await getAtCursor(cursor)
-                    console.error(`got answer ${JSON.stringify(answer)} for cursor ${cursor}`)
+                    console.error('got answer ' +
+                        JSON.stringify(answer, stringifyBigInt) +
+                        ` for cursor ${cursor}`)
                     if (answer.newest) break
-                    rate /= 2
-                    const newCursor = Math.floor(previousAnswer.oldest.id - rate * (previousAnswer.oldest.epoch - until))
+                    timeSpan *= 2n
+                    const newCursor = (previousAnswer.oldest.id * timeSpan -
+                        idSpan * BigInt(previousAnswer.oldest.epoch - until)) /
+                        timeSpan
                     if (newCursor === cursor) break
                     cursor = newCursor
                 }
-                console.error(`got final answer ${JSON.stringify(answer)} for cursor ${cursor}`)
+                console.error('got final answer ' +
+                    JSON.stringify(answer, stringifyBigInt) +
+                    ` for cursor ${cursor}`)
             }
 
             while (answer.newest?.epoch && answer.newest.epoch < until) {
                 const tooOldID = answer.newest.id
                 // we overshot, now the time window does not include `until`, backtrack via bisecting
-                const rate = (tooNew.id - answer.newest.id) / (tooNew.epoch - answer.newest.epoch)
-                let cursor = Math.floor(tooNew.id - rate * (tooNew.epoch - until))
+                const idSpan = tooNew.id - answer.newest.id
+                const timeSpan = BigInt(tooNew.epoch - answer.newest.epoch)
+                let cursor = (tooNew.id * timeSpan -
+                    idSpan * BigInt(tooNew.epoch - until)) / timeSpan
                 answer = await getAtCursor(cursor)
                 // if we received events from the same time window, shift back by the same amount
                 while (tooOldID === answer.newest.id) {
@@ -126,13 +139,13 @@
 
             while (answer.oldest?.epoch && answer.oldest.epoch > until) {
                 // we overshot, maybe again, now even the oldest is too new
-                answer = await getAtCursor(answer.oldest.id - 1)
+                answer = await getAtCursor(answer.oldest.id - 1n)
             }
         }
 
         const events = [...answer.events]
         while (answer.oldest?.epoch && answer.oldest.epoch > since) {
-            answer = await getAtCursor(answer.oldest.id - 1)
+            answer = await getAtCursor(answer.oldest.id - 1n)
             events.push(...answer.events)
         }
 
@@ -142,7 +155,8 @@
     const events = await getMatchingEvents()
     for (const e of events) {
         const fullEvent = await gitHubRequestAsApp(console, 'GET', `/app/hook/deliveries/${e.id}`)
-        console.log(`id: ${e.id}\naction: ${e.action}\nevent: ${JSON.stringify(fullEvent, null, 2)}`)
+        console.log(`id: ${e.id}\naction: ${e.action}\nevent: ` +
+            JSON.stringify(fullEvent, stringifyBigInt, 2))
     }
 })().catch(e => {
     console.error(e)
