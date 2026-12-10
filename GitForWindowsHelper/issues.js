@@ -24,61 +24,21 @@ const getIssueComment = async (context, token, owner, repo, comment_id) => {
 }
 
 const getGitArtifactsCommentID = async (
-    context, token, owner, repo, headSHA, tagGitWorkflowRunURL, prCommentURL
+    context, token, owner, repo, prCommentURL
 ) => {
-    if (prCommentURL) {
-        const prefix = `https://github.com/${owner}/${repo}/pull/`
-        const match = prCommentURL.startsWith(prefix)
-            && prCommentURL.slice(prefix.length)
-                .match(/^\d+#issuecomment-(\d+)$/)
-        if (!match) {
-            throw new Error(
-                `Unexpected PR comment URL for ${owner}/${repo}: ` +
-                prCommentURL
-            )
-        }
-        return match[1]
+    if (!prCommentURL) return false
+
+    const prefix = `https://github.com/${owner}/${repo}/pull/`
+    const match = prCommentURL.startsWith(prefix)
+        && prCommentURL.slice(prefix.length)
+            .match(/^\d+#issuecomment-(\d+)$/)
+    if (!match) {
+        throw new Error(
+            `Unexpected PR comment URL for ${owner}/${repo}: ` +
+            prCommentURL
+        )
     }
-
-    const answer = await sendGitHubAPIRequest(context, token, 'GET', `/search/issues?q=repo:${owner}/${repo}+${headSHA}+type:pr+%22git-artifacts%22`, null, {
-        Accept: 'application/vnd.github.text-match+json'
-    })
-    let commentID = false
-    for (const item of answer.items) {
-        for (const text_match of item.text_matches) {
-            if (text_match.fragment.startsWith('/git-artifacts')) {
-                if (commentID !== false) return false // more than one match, maybe a trickster at play, ignore altogether
-                else {
-                    commentID = text_match.object_url.replace(/^.*\/(\d+)$/, '$1')
-                    break // continue with outer loop, to see whether another PR matches, too
-                }
-            }
-        }
-    }
-    if (commentID === false) return false
-
-    // ensure that this is the correct comment; It should contain the URL of the actual tag-git workflow run
-    const comment = await getIssueComment(context, token, owner, repo, commentID)
-    if (!comment) return false
-    const needle = `The \`tag-git\` workflow run [was started](${tagGitWorkflowRunURL})`
-    if (comment.body.includes(needle)) return commentID
-
-    // nope, so let's look for other comments on the same PR
-    commentID = false
-    const comments = await sendGitHubAPIRequest(
-        context,
-        token,
-        'GET',
-        `/repos/${owner}/${repo}/issues/${comment.issue_url.replace(/^.*\/(\d+)$/, '$1')}/comments`
-    )
-    for (const comment2 of comments) {
-        if (comment2.body.startsWith(`/git-artifacts`) && comment2.body.includes(needle)) {
-            if (commentID !== false) return false // more than one match, maybe a trickster at play, ignore altogether
-            commentID = comment2.id
-        }
-    }
-
-    return commentID
+    return match[1]
 }
 
 const appendToIssueComment = async (context, token, owner, repo, comment_id, append) => {
