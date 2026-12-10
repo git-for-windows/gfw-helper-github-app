@@ -36,11 +36,15 @@ module.exports = async (context, req) => {
         return async () => token || (token = await get())
     })()
 
-    const checkPermissions = async () => {
+    const hasWritePermission = async login => {
         const getCollaboratorPermissions = require('./get-collaborator-permissions')
         const token = await getToken()
-        const permission = await getCollaboratorPermissions(context, token, owner, repo, commenter)
-        if (!['ADMIN', 'MAINTAIN', 'WRITE'].includes(permission.toString())) throw new Error(`@${commenter} has no permissions to do that`)
+        const permission = await getCollaboratorPermissions(context, token, owner, repo, login)
+        return ['ADMIN', 'MAINTAIN', 'WRITE'].includes(permission.toString())
+    }
+
+    const checkPermissions = async () => {
+        if (!await hasWritePermission(commenter)) throw new Error(`@${commenter} has no permissions to do that`)
     }
 
     const react = async (reaction) => {
@@ -56,6 +60,16 @@ module.exports = async (context, req) => {
             context, await getToken(), owner, repo, issueNumber, message
         )
         throw new Error(message)
+    }
+
+    // Builds run the PR's code in jobs that have access to secrets
+    const checkPRAuthorPermissions = async () => {
+        const author = req.body.issue.user.login
+        if (!await hasWritePermission(author)) await refuse(
+            `@${author} has no write permissions in ${owner}/${repo}, ` +
+            `therefore I will not build this PR. Please open a PR with ` +
+            `the reviewed commits yourself and run \`${command}\` there.`
+        )
     }
 
     try {
@@ -410,6 +424,7 @@ module.exports = async (context, req) => {
             }
 
             await checkPermissions()
+            await checkPRAuthorPermissions()
             await thumbsUp()
 
             const githubApiRequest = require('./github-api-request')
@@ -493,6 +508,7 @@ module.exports = async (context, req) => {
             }
 
             await checkPermissions()
+            await checkPRAuthorPermissions()
             await thumbsUp()
 
             const { getPRCommitSHA } = require('./issues')

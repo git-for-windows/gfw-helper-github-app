@@ -106,7 +106,7 @@ let mockGitHubApiRequest = vi.fn((
             data: {
                 repository:{
                     collaborators: {
-                        edges: [{ permission: 'WRITE' }]
+                        edges: [{ permission: payload.variables.collaborator === 'a-prankster' ? 'READ' : 'WRITE' }]
                     }
                 }
             }
@@ -289,7 +289,10 @@ const testIssueComment = (comment, bodyExtra_, fn) => {
             id: 123
         },
         issue: {
-            number
+            number,
+            user: {
+                login: 'a-member'
+            }
         },
         repository: {
             name: repo,
@@ -1594,6 +1597,7 @@ The \`tag-git\` workflow run [was started](dispatched-workflow-tag-git.yml)`,
     // with existing `tag-git` run
     context.req.body.issue = {
         number: 4323,
+        user: { login: 'a-member' },
         title: 'Rebase to v2.40.0-rc1½',
         pull_request: {
             html_url: 'https://github.com/git-for-windows/git/pull/4323'
@@ -1634,6 +1638,27 @@ The \`git-artifacts-aarch64\` workflow run [was started](dispatched-workflow-git
         tag_git_workflow_run_id: "341",
         pr_comment_url: context.req.body.comment.html_url
     })
+})
+
+testIssueComment({ note: 'PR by a prankster', comment: '/git-artifacts' }, {
+    issue: {
+        number: 4324,
+        user: { login: 'a-prankster' },
+        pull_request: {
+            html_url: 'https://github.com/git-for-windows/git/pull/4324'
+        }
+    }
+}, async (context) => {
+    expect(await index(context, context.req)).toBeUndefined()
+    expect(context.res.status).toEqual(500)
+    expect(dispatchedWorkflows).toHaveLength(0)
+    expect(mockGitHubApiRequest).toHaveBeenCalledWith(
+        expect.anything(),
+        'installation-access-token',
+        'POST',
+        '/repos/git-for-windows/git/issues/4324/comments',
+        { body: expect.stringMatching(/^@a-prankster has no write permissions/) }
+    )
 })
 
 testIssueComment('/release', {
