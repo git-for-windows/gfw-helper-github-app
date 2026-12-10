@@ -367,11 +367,13 @@ The MINGW workflow run [was started](dispatched-workflow-open-pr.yml)`,
     expect(dispatchedWorkflows.map(e => e.payload.inputs)).toEqual([
         {
             package: 'mingw-w64-gnutls', version: '3.8.0',
-            actor: 'statler and waldorf', upstream: 'true', issue_number: '4281'
+            actor: 'statler and waldorf', upstream: 'true', issue_number: '4281',
+            issue_comment_url: context.req.body.comment.html_url
         },
         {
             package: 'gnutls', version: '3.8.0',
-            actor: 'statler and waldorf', upstream: 'true', issue_number: '4281'
+            actor: 'statler and waldorf', upstream: 'true', issue_number: '4281',
+            issue_comment_url: context.req.body.comment.html_url
         }
     ])
     expect(mockFetchHTML.mock.calls.map(c => c[0])).toEqual([
@@ -425,7 +427,8 @@ for (const packageName of [
         ])
         expect(dispatchedWorkflows.map(e => e.payload.inputs)).toEqual([{
             package: packageName, version: '99.0.0',
-            actor: 'statler and waldorf', upstream: 'true', issue_number: '6546'
+            actor: 'statler and waldorf', upstream: 'true', issue_number: '6546',
+            issue_comment_url: context.req.body.comment.html_url
         }])
     })
 }
@@ -486,7 +489,8 @@ for (const [packageName, targets] of [
         expect(dispatchedWorkflows.map(e => e.payload.inputs)).toEqual(
             targets.map(package_name => ({
                 package: package_name, version: '99.0.0',
-                actor: 'statler and waldorf'
+                actor: 'statler and waldorf',
+                issue_comment_url: context.req.body.comment.html_url
             }))
         )
     })
@@ -504,11 +508,13 @@ testIssueComment({ comment: '/open pr', note: 'OpenSSL downstream' }, {
     expect(dispatchedWorkflows.map(e => e.payload.inputs)).toEqual([
         {
             package: 'mingw-w64-openssl', version: '3.5.1',
-            actor: 'statler and waldorf'
+            actor: 'statler and waldorf',
+            issue_comment_url: context.req.body.comment.html_url
         },
         {
             package: 'openssl', version: '3.5.1',
-            actor: 'statler and waldorf'
+            actor: 'statler and waldorf',
+            issue_comment_url: context.req.body.comment.html_url
         }
     ])
 })
@@ -536,11 +542,13 @@ for (const version of ['3.6.1', '4.1.0', '10.0.0']) {
         expect(dispatchedWorkflows.map(e => e.payload.inputs)).toEqual([
             {
                 package: 'mingw-w64-openssl', version,
-                actor: 'statler and waldorf', upstream: 'true', issue_number: '6490'
+                actor: 'statler and waldorf', upstream: 'true', issue_number: '6490',
+                issue_comment_url: context.req.body.comment.html_url
             },
             {
                 package: 'openssl', version,
-                actor: 'statler and waldorf', upstream: 'true', issue_number: '6490'
+                actor: 'statler and waldorf', upstream: 'true', issue_number: '6490',
+                issue_comment_url: context.req.body.comment.html_url
             }
         ])
     })
@@ -558,7 +566,8 @@ testIssueComment({ comment: '/open pr', note: 'MinGW OpenSSL upstream' }, {
     expect(context.res.status).toBeUndefined()
     expect(dispatchedWorkflows.map(e => e.payload.inputs)).toEqual([{
         package: 'mingw-w64-openssl', version: '3.6.1',
-        actor: 'statler and waldorf', upstream: 'true', issue_number: '6490'
+        actor: 'statler and waldorf', upstream: 'true', issue_number: '6490',
+        issue_comment_url: context.req.body.comment.html_url
     }])
 })
 
@@ -650,11 +659,13 @@ testIssueComment('/open pr', {
     expect(dispatchedWorkflows.map(e => e.payload.inputs)).toEqual([
         {
             package: 'mingw-w64-pcre2', version: '10.49',
-            actor: 'statler and waldorf', upstream: 'true', issue_number: '6447'
+            actor: 'statler and waldorf', upstream: 'true', issue_number: '6447',
+            issue_comment_url: context.req.body.comment.html_url
         },
         {
             package: 'pcre2', version: '10.49',
-            actor: 'statler and waldorf', upstream: 'true', issue_number: '6447'
+            actor: 'statler and waldorf', upstream: 'true', issue_number: '6447',
+            issue_comment_url: context.req.body.comment.html_url
         }
     ])
 })

@@ -189,7 +189,8 @@ module.exports = async (context, req) => {
 
                 const triggerWorkflowDispatch = require('./trigger-workflow-dispatch')
                 const inputs = {
-                    package: package_name, version, actor: commenter
+                    package: package_name, version, actor: commenter,
+                    issue_comment_url: req.body.comment.html_url
                 }
                 if (upstream) {
                     inputs.upstream = 'true'
