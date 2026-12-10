@@ -36,11 +36,15 @@ module.exports = async (context, req) => {
         return async () => token || (token = await get())
     })()
 
-    const checkPermissions = async () => {
+    const hasWritePermission = async login => {
         const getCollaboratorPermissions = require('./get-collaborator-permissions')
         const token = await getToken()
-        const permission = await getCollaboratorPermissions(context, token, owner, repo, commenter)
-        if (!['ADMIN', 'MAINTAIN', 'WRITE'].includes(permission.toString())) throw new Error(`@${commenter} has no permissions to do that`)
+        const permission = await getCollaboratorPermissions(context, token, owner, repo, login)
+        return ['ADMIN', 'MAINTAIN', 'WRITE'].includes(permission.toString())
+    }
+
+    const checkPermissions = async () => {
+        if (!await hasWritePermission(commenter)) throw new Error(`@${commenter} has no permissions to do that`)
     }
 
     const react = async (reaction) => {
@@ -56,6 +60,19 @@ module.exports = async (context, req) => {
             context, await getToken(), owner, repo, issueNumber, message
         )
         throw new Error(message)
+    }
+
+    // Builds run the PR's code in jobs that have access to secrets
+    const checkPRAuthorPermissions = async (headSHA) => {
+        const author = req.body.issue.user.login
+        if (!await hasWritePermission(author)) await refuse(
+            `@${author} has no write permissions in ${owner}/${repo}, ` +
+            `therefore I will not build this PR. Please open a PR with ` +
+            `the reviewed commits yourself and run \`${command}\` there.` +
+            (headSHA
+                ? ` Alternatively, review the PR up to and including its tip and then run \`/snapshot ${headSHA}\`.`
+                : '')
+        )
     }
 
     try {
@@ -189,7 +206,8 @@ module.exports = async (context, req) => {
 
                 const triggerWorkflowDispatch = require('./trigger-workflow-dispatch')
                 const inputs = {
-                    package: package_name, version, actor: commenter
+                    package: package_name, version, actor: commenter,
+                    issue_comment_url: req.body.comment.html_url
                 }
                 if (upstream) {
                     inputs.upstream = 'true'
@@ -400,7 +418,8 @@ module.exports = async (context, req) => {
             return `I edited the comment: ${answer.html_url}`
         }
 
-        if (command === '/snapshot') {
+        const snapshotMatch = command.match(/^\/snapshot(?: ([0-9a-f]{40}))?$/)
+        if (snapshotMatch) {
             if (owner !== activeOrg
              || repo !== 'git'
              || !req.body.issue.pull_request
@@ -409,7 +428,6 @@ module.exports = async (context, req) => {
             }
 
             await checkPermissions()
-            await thumbsUp()
 
             const githubApiRequest = require('./github-api-request')
             const pr = await githubApiRequest(
@@ -422,6 +440,26 @@ module.exports = async (context, req) => {
             if (!rev || pr.mergeable === false) {
                 throw new Error(`PR #${issueNumber} is not mergeable`)
             }
+
+            // The commenter vouches for this PR tip
+            const reviewedSHA = snapshotMatch[1]
+            if (!reviewedSHA) await checkPRAuthorPermissions(pr.head.sha)
+            else {
+                if (pr.head.sha !== reviewedSHA) {
+                    await refuse(`The tip of PR #${issueNumber} is ${pr.head.sha}, not ${reviewedSHA}`)
+                }
+                // The merge commit might not yet reflect the latest push
+                const merge = await githubApiRequest(
+                    context,
+                    await getToken(),
+                    'GET',
+                    `/repos/${owner}/${repo}/commits/${rev}`
+                )
+                if (merge.parents?.[1]?.sha !== reviewedSHA) {
+                    await refuse(`The merge commit ${rev} does not merge ${reviewedSHA}; please try again later`)
+                }
+            }
+            await thumbsUp()
 
             const { queueCheckRun, updateCheckRun } = require('./check-runs')
             const tagGitCheckRunTitle = `Snapshot @${rev}`
@@ -492,6 +530,7 @@ module.exports = async (context, req) => {
             }
 
             await checkPermissions()
+            await checkPRAuthorPermissions()
             await thumbsUp()
 
             const { getPRCommitSHA } = require('./issues')
@@ -685,6 +724,7 @@ module.exports = async (context, req) => {
                         git_artifacts_x86_64_workflow_run_id: workFlowRunIDs['x86_64'],
                         git_artifacts_i686_workflow_run_id: workFlowRunIDs['i686'],
                         git_artifacts_aarch64_workflow_run_id: workFlowRunIDs['aarch64'],
+                        pr_comment_url: commentURL
                     }
                 )
 

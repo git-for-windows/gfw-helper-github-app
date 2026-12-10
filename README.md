@@ -90,6 +90,8 @@ available for 32-bit MinGit, including its bundled OpenSSH.
 
 The requesting comment is updated with links to the tagging workflow and its cascading architecture workflows.
 
+Since the build runs the PR's code with access to secrets, the PR author must have write access. Otherwise, a maintainer can review the PR and then vouch for its tip via `/snapshot <full SHA of the PR tip>`; the command will refuse if the PR's tip, or its merge commit's second parent, is a different commit.
+
 ### `/git-artifacts`
 
 **Where can it be called?** In `git-for-windows/git`'s [Pull Requests](https://github.com/git-for-windows/git/pulls)

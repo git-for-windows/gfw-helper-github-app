@@ -64,6 +64,7 @@ const dispatchedWorkflows = []
 const snapshotCommentURL = 'https://github.com/git-for-windows/git/' +
     'pull/6468#issuecomment-6048048886'
 const snapshotMergeSHA = 'b601e0ecdf258ebee673c55cbd3df7639449f1f7'
+const snapshotHeadSHA = '0123456789abcdef0123456789abcdef01234567'
 const snapshotTagRunURL = 'https://github.com/git-for-windows/' +
     'git-for-windows-automation/actions/runs/37695668511'
 const snapshotVersion = 'v2.56.0.windows.2-3-gb601e0ecdf-20261007222622'
@@ -94,7 +95,9 @@ let mockGitHubApiRequest = vi.fn((
         html_url: snapshotCommentURL
     }
     if (method === 'GET' && requestPath.endsWith('/comments/654321')) return {
-        body: 'The `release-git` workflow run [was started](https://github.com/git-for-windows/git-for-windows-automation/actions/runs/54321)'
+        body: 'The `release-git` workflow run [was started](https://github.com/git-for-windows/git-for-windows-automation/actions/runs/54321)',
+        issue_url: 'https://api.github.com/repos/git-for-windows/git/issues/765',
+        user: { login: 'a-member' }
     }
     if (method === 'POST' && requestPath.endsWith('/reactions')) return {
         id: `new-reaction-${payload.content}`
@@ -104,7 +107,7 @@ let mockGitHubApiRequest = vi.fn((
             data: {
                 repository:{
                     collaborators: {
-                        edges: [{ permission: 'WRITE' }]
+                        edges: [{ permission: payload.variables.collaborator === 'a-prankster' ? 'READ' : 'WRITE' }]
                     }
                 }
             }
@@ -160,9 +163,12 @@ let mockGitHubApiRequest = vi.fn((
         head: { sha: 'c8edb521bdabec14b07e9142e48cab77a40ba339' }
     }
     if (method === 'GET' && requestPath.endsWith('/pulls/6468')) return {
-        head: { sha: 'deadbeef' },
+        head: { sha: snapshotHeadSHA },
         merge_commit_sha: snapshotMergeSHA,
         mergeable: true
+    }
+    if (method === 'GET' && requestPath.endsWith(`/commits/${snapshotMergeSHA}`)) return {
+        parents: [{ sha: 'base' }, { sha: snapshotHeadSHA }]
     }
     if (method === 'GET' && requestPath.endsWith('/pulls/4328')) return {
         head: { sha: 'this-will-be-rc2' }
@@ -171,7 +177,7 @@ let mockGitHubApiRequest = vi.fn((
         head: { sha: 'dee501d15' }
     }
     if (method === 'GET' && requestPath.endsWith('/pulls/765')) return {
-        head: { sha: 'c0ffee1ab7e' }
+        head: { sha: 'c0ffee1ab7e' }, state: 'open'
     }
     if (method === 'GET' && requestPath.endsWith('/pulls/69')) return {
         head: { sha: '59d71150a6ee93ab954221c43ca86f8eafe68ddc'}
@@ -204,28 +210,6 @@ let mockGitHubApiRequest = vi.fn((
         if (payload.sha !== 'c0ffee1ab7e') throw new Error(`Unexpected sha: ${payload.sha}`)
         if (payload.force !== false) throw new Error(`Unexpected force value: ${payload.force}`)
         return {}
-    }
-    if (method === 'GET' && requestPath === '/search/issues?q=repo:git-for-windows/git+c8edb521bdabec14b07e9142e48cab77a40ba339+type:pr+%22git-artifacts%22') return {
-        items: [{
-            text_matches: [{
-                object_url: 'https://api.github.com/repositories/23216272/issues/comments/1450703020',
-                fragment: '/git-artifacts\n\nThe tag-git workflow run was started\n'
-            }]
-        }]
-    }
-    if (method === 'GET' && requestPath === '/repos/git-for-windows/git/issues/comments/1450703020') return {
-        body: '/git-artifacts\n\nThe `tag-git` workflow run [was started](https://url-to-tag-git/)'
-    }
-    if (method === 'PATCH' && requestPath === '/repos/git-for-windows/git/issues/comments/1450703020') {
-        expect(payload.body).toEqual(`/git-artifacts
-
-The \`tag-git\` workflow run [was started](https://url-to-tag-git/)
-
-git-artifacts-x86_64 run already exists at <url-to-existing-x86_64-run>.
-The \`git-artifacts-i686\` workflow run [was started](dispatched-workflow-git-artifacts.yml).
-The \`git-artifacts-aarch64\` workflow run [was started](dispatched-workflow-git-artifacts.yml).
-`)
-        return { html_url: 'https://github.com/git-for-windows/git/pull/4322#issuecomment-1450703020' }
     }
     if (method === 'GET' && requestPath ===
         '/repos/git-for-windows/git-snapshots/releases/tags/prerelease-2.48.0-rc2.windows.1-472-g0c796d3013-20250128120446') {
@@ -309,7 +293,10 @@ const testIssueComment = (comment, bodyExtra_, fn) => {
             id: 123
         },
         issue: {
-            number
+            number,
+            user: {
+                login: 'a-member'
+            }
         },
         repository: {
             name: repo,
@@ -355,16 +342,7 @@ mockRequire(
     mockGetInstallationIDForRepo
 )
 
-let mockSearchIssues = vi.fn((_context, searchTerms) => {
-    if (searchTerms.indexOf('release-git') > 0) return [{
-        number: 765,
-        author_association: 'MEMBER',
-        text_matches: [{
-            object_url: 'https://api.github.com/repos/git-for-windows/git/issues/comments/654321'
-        }]
-    }]
-    return []
-})
+let mockSearchIssues = vi.fn(() => [])
 mockRequire('../GitForWindowsHelper/search', {
     searchIssues: mockSearchIssues
 })
@@ -396,11 +374,13 @@ The MINGW workflow run [was started](dispatched-workflow-open-pr.yml)`,
     expect(dispatchedWorkflows.map(e => e.payload.inputs)).toEqual([
         {
             package: 'mingw-w64-gnutls', version: '3.8.0',
-            actor: 'statler and waldorf', upstream: 'true', issue_number: '4281'
+            actor: 'statler and waldorf', upstream: 'true', issue_number: '4281',
+            issue_comment_url: context.req.body.comment.html_url
         },
         {
             package: 'gnutls', version: '3.8.0',
-            actor: 'statler and waldorf', upstream: 'true', issue_number: '4281'
+            actor: 'statler and waldorf', upstream: 'true', issue_number: '4281',
+            issue_comment_url: context.req.body.comment.html_url
         }
     ])
     expect(mockFetchHTML.mock.calls.map(c => c[0])).toEqual([
@@ -454,7 +434,8 @@ for (const packageName of [
         ])
         expect(dispatchedWorkflows.map(e => e.payload.inputs)).toEqual([{
             package: packageName, version: '99.0.0',
-            actor: 'statler and waldorf', upstream: 'true', issue_number: '6546'
+            actor: 'statler and waldorf', upstream: 'true', issue_number: '6546',
+            issue_comment_url: context.req.body.comment.html_url
         }])
     })
 }
@@ -515,7 +496,8 @@ for (const [packageName, targets] of [
         expect(dispatchedWorkflows.map(e => e.payload.inputs)).toEqual(
             targets.map(package_name => ({
                 package: package_name, version: '99.0.0',
-                actor: 'statler and waldorf'
+                actor: 'statler and waldorf',
+                issue_comment_url: context.req.body.comment.html_url
             }))
         )
     })
@@ -533,11 +515,13 @@ testIssueComment({ comment: '/open pr', note: 'OpenSSL downstream' }, {
     expect(dispatchedWorkflows.map(e => e.payload.inputs)).toEqual([
         {
             package: 'mingw-w64-openssl', version: '3.5.1',
-            actor: 'statler and waldorf'
+            actor: 'statler and waldorf',
+            issue_comment_url: context.req.body.comment.html_url
         },
         {
             package: 'openssl', version: '3.5.1',
-            actor: 'statler and waldorf'
+            actor: 'statler and waldorf',
+            issue_comment_url: context.req.body.comment.html_url
         }
     ])
 })
@@ -565,11 +549,13 @@ for (const version of ['3.6.1', '4.1.0', '10.0.0']) {
         expect(dispatchedWorkflows.map(e => e.payload.inputs)).toEqual([
             {
                 package: 'mingw-w64-openssl', version,
-                actor: 'statler and waldorf', upstream: 'true', issue_number: '6490'
+                actor: 'statler and waldorf', upstream: 'true', issue_number: '6490',
+                issue_comment_url: context.req.body.comment.html_url
             },
             {
                 package: 'openssl', version,
-                actor: 'statler and waldorf', upstream: 'true', issue_number: '6490'
+                actor: 'statler and waldorf', upstream: 'true', issue_number: '6490',
+                issue_comment_url: context.req.body.comment.html_url
             }
         ])
     })
@@ -587,7 +573,8 @@ testIssueComment({ comment: '/open pr', note: 'MinGW OpenSSL upstream' }, {
     expect(context.res.status).toBeUndefined()
     expect(dispatchedWorkflows.map(e => e.payload.inputs)).toEqual([{
         package: 'mingw-w64-openssl', version: '3.6.1',
-        actor: 'statler and waldorf', upstream: 'true', issue_number: '6490'
+        actor: 'statler and waldorf', upstream: 'true', issue_number: '6490',
+        issue_comment_url: context.req.body.comment.html_url
     }])
 })
 
@@ -679,11 +666,13 @@ testIssueComment('/open pr', {
     expect(dispatchedWorkflows.map(e => e.payload.inputs)).toEqual([
         {
             package: 'mingw-w64-pcre2', version: '10.49',
-            actor: 'statler and waldorf', upstream: 'true', issue_number: '6447'
+            actor: 'statler and waldorf', upstream: 'true', issue_number: '6447',
+            issue_comment_url: context.req.body.comment.html_url
         },
         {
             package: 'pcre2', version: '10.49',
-            actor: 'statler and waldorf', upstream: 'true', issue_number: '6447'
+            actor: 'statler and waldorf', upstream: 'true', issue_number: '6447',
+            issue_comment_url: context.req.body.comment.html_url
         }
     ])
 })
@@ -1527,8 +1516,7 @@ test.each([
         '../GitForWindowsHelper/issues'
     )
     await expect(getGitArtifactsCommentID(
-        console, 'installation-access-token', 'git-for-windows', 'git',
-        snapshotMergeSHA, snapshotTagRunURL, url
+        console, 'installation-access-token', 'git-for-windows', 'git', url
     )).rejects.toThrow(
         `Unexpected PR comment URL for git-for-windows/git: ${url}`
     )
@@ -1574,6 +1562,64 @@ testIssueComment('/snapshot', {
     )
 })
 
+testIssueComment({ note: 'prankster PR without SHA', comment: '/snapshot' }, {
+    issue: {
+        number: 6468,
+        user: { login: 'a-prankster' },
+        pull_request: {
+            html_url: 'https://github.com/git-for-windows/git/pull/6468'
+        }
+    }
+}, async context => {
+    expect(await index(context, context.req)).toBeUndefined()
+    expect(context.res.status).toEqual(500)
+    expect(dispatchedWorkflows).toHaveLength(0)
+    expect(mockGitHubApiRequest).toHaveBeenCalledWith(
+        expect.anything(),
+        'installation-access-token',
+        'POST',
+        '/repos/git-for-windows/git/issues/6468/comments',
+        { body: expect.stringMatching(` run \`/snapshot ${snapshotHeadSHA}\`\\.$`) }
+    )
+})
+
+testIssueComment({ note: 'reviewed tip of a prankster PR', comment: `/snapshot ${snapshotHeadSHA}` }, {
+    comment: { html_url: snapshotCommentURL },
+    issue: {
+        number: 6468,
+        user: { login: 'a-prankster' },
+        pull_request: {
+            html_url: 'https://github.com/git-for-windows/git/pull/6468'
+        }
+    }
+}, async context => {
+    expect(await index(context, context.req)).toBeUndefined()
+    expect(context.res.status).toBeUndefined()
+    expect(dispatchedWorkflows).toHaveLength(1)
+    expect(dispatchedWorkflows[0].payload.inputs.rev).toEqual(snapshotMergeSHA)
+})
+
+testIssueComment({ note: 'outdated tip of a prankster PR', comment: `/snapshot ${'f'.repeat(40)}` }, {
+    issue: {
+        number: 6468,
+        user: { login: 'a-prankster' },
+        pull_request: {
+            html_url: 'https://github.com/git-for-windows/git/pull/6468'
+        }
+    }
+}, async context => {
+    expect(await index(context, context.req)).toBeUndefined()
+    expect(context.res.status).toEqual(500)
+    expect(dispatchedWorkflows).toHaveLength(0)
+    expect(mockGitHubApiRequest).toHaveBeenCalledWith(
+        expect.anything(),
+        'installation-access-token',
+        'POST',
+        '/repos/git-for-windows/git/issues/6468/comments',
+        { body: `The tip of PR #6468 is ${snapshotHeadSHA}, not ${'f'.repeat(40)}` }
+    )
+})
+
 testIssueComment('/git-artifacts', {
     comment: {
         html_url: 'https://github.com/git-for-windows/git/' +
@@ -1613,6 +1659,7 @@ The \`tag-git\` workflow run [was started](dispatched-workflow-tag-git.yml)`,
     // with existing `tag-git` run
     context.req.body.issue = {
         number: 4323,
+        user: { login: 'a-member' },
         title: 'Rebase to v2.40.0-rc1½',
         pull_request: {
             html_url: 'https://github.com/git-for-windows/git/pull/4323'
@@ -1655,6 +1702,27 @@ The \`git-artifacts-aarch64\` workflow run [was started](dispatched-workflow-git
     })
 })
 
+testIssueComment({ note: 'PR by a prankster', comment: '/git-artifacts' }, {
+    issue: {
+        number: 4324,
+        user: { login: 'a-prankster' },
+        pull_request: {
+            html_url: 'https://github.com/git-for-windows/git/pull/4324'
+        }
+    }
+}, async (context) => {
+    expect(await index(context, context.req)).toBeUndefined()
+    expect(context.res.status).toEqual(500)
+    expect(dispatchedWorkflows).toHaveLength(0)
+    expect(mockGitHubApiRequest).toHaveBeenCalledWith(
+        expect.anything(),
+        'installation-access-token',
+        'POST',
+        '/repos/git-for-windows/git/issues/4324/comments',
+        { body: expect.stringMatching(/^@a-prankster has no write permissions/) }
+    )
+})
+
 testIssueComment('/release', {
     issue: {
         number: 4328,
@@ -1679,7 +1747,8 @@ The \`release-git\` workflow run [was started](dispatched-workflow-release-git.y
     expect(dispatchedWorkflows[0].payload.inputs).toEqual({
         git_artifacts_x86_64_workflow_run_id: "8664",
         git_artifacts_i686_workflow_run_id: "686",
-        git_artifacts_aarch64_workflow_run_id: "64"
+        git_artifacts_aarch64_workflow_run_id: "64",
+        pr_comment_url: context.req.body.comment.html_url
     })
 })
 
@@ -1694,6 +1763,7 @@ test('a completed `release-git` run updates the `main` branch in git-for-windows
         },
         workflow_run: {
             id: 54321,
+            display_title: 'Release Git for Windows (requested in https://github.com/git-for-windows/git/pull/765#issuecomment-654321)',
             path: '.github/workflows/release-git.yml',
             conclusion: 'success',
             event: 'workflow_dispatch',
@@ -1710,8 +1780,8 @@ test('a completed `release-git` run updates the `main` branch in git-for-windows
             headers: undefined,
             status: undefined
         })
-        expect(mockGitHubApiRequest).toHaveBeenCalledTimes(4)
-        expect(mockGitHubApiRequest.mock.calls[3].slice(1)).toEqual([
+        expect(mockGitHubApiRequest).toHaveBeenCalledTimes(5)
+        expect(mockGitHubApiRequest.mock.calls[4].slice(1)).toEqual([
             'installation-access-token',
             'PATCH',
             '/repos/git-for-windows/git/git/refs/heads/main', {
@@ -1723,6 +1793,33 @@ test('a completed `release-git` run updates the `main` branch in git-for-windows
         context.log.mock.calls.forEach(e => console.log(e[0]))
         throw e;
     }
+})
+
+test('a completed `release-git` run without PR comment URL leaves `main` alone', async () => {
+    const context = makeContext({
+        action: 'completed',
+        repository: {
+            full_name: 'git-for-windows/git-for-windows-automation'
+        },
+        sender: {
+            login: 'a-member'
+        },
+        workflow_run: {
+            id: 54321,
+            display_title: 'Release Git for Windows',
+            path: '.github/workflows/release-git.yml',
+            conclusion: 'success',
+            event: 'workflow_dispatch',
+            head_branch: 'main',
+        }
+    }, {
+        'x-github-event': 'workflow_run'
+    })
+
+    await index(context, context.req)
+    expect(context.res.status).toBe(500)
+    expect(context.res.body).toEqual(`No PR comment URL in the run name 'Release Git for Windows'`)
+    expect(mockGitHubApiRequest.mock.calls.some(c => c[2] === 'PATCH')).toBe(false)
 })
 
 test('three completed artifact builds trigger an upload-snapshot', async () => {

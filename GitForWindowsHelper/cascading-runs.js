@@ -144,8 +144,6 @@ const cascadingRuns = async (context, req) => {
                 token,
                 checkRunOwner,
                 checkRunRepo,
-                req.body.check_run.head_sha,
-                checkRun.details_url,
                 prCommentURL
             )
 
