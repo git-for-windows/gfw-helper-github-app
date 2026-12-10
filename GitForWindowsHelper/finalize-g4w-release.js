@@ -32,27 +32,21 @@ module.exports = async (context, req) => {
 
     if (!await isAllowed(sender)) throw new Error(`${sender} is not allowed to do that`)
 
-    const { searchIssues } = require('./search')
-    const items = await searchIssues(context, `org:${activeOrg} is:pr is:open in:comments "The release-git workflow run was started"`)
+    const displayTitle = req.body.workflow_run.display_title
+    const match = displayTitle?.match(new RegExp(`\\(requested in https://github\\.com/${owner}/${repo}/pull/(\\d+)#issuecomment-(\\d+)\\)$`))
+    if (!match) throw new Error(`No PR comment URL in the run name '${displayTitle}'`)
+    const [, prNumber, commentID] = match
 
     const githubApiRequest = require('./github-api-request')
-
+    const { getIssueComment } = require('./issues')
+    const comment = await getIssueComment(context, await getToken(), owner, repo, commentID)
     const needle = `The \`release-git\` workflow run [was started](https://github.com/${activeOrg}/git-for-windows-automation/actions/runs/${releaseWorkflowRunID})`
-    const candidates = []
-    for (const item of items) {
-        if (!['OWNER', 'MEMBER'].includes(item.author_association)) continue
-        for (const match of item.text_matches) {
-            const commentURL = match.object_url
-            if (!commentURL.startsWith('https://api.github.com/')) continue
-            const data = await githubApiRequest(context, await getToken(), 'GET', commentURL.substring(22))
-            if (data.body.indexOf(needle) >=0) candidates.push(item)
-        }
-    }
+    if (!comment.body.includes(needle)) throw new Error(`Comment ${commentID} does not mention run ${releaseWorkflowRunID}`)
+    if (!comment.issue_url.endsWith(`/repos/${owner}/${repo}/issues/${prNumber}`)) throw new Error(`Comment ${commentID} is not on PR ${prNumber}`)
+    if (!await isAllowed(comment.user.login)) throw new Error(`${comment.user.login} is not allowed to do that`)
 
-    if (candidates.length !== 1) throw new Error(`Expected 1 candidate PR, got ${candidates.length}`)
-
-    const prNumber = candidates[0].number
     const pr = await githubApiRequest(context, await getToken(), 'GET', `/repos/${owner}/${repo}/pulls/${prNumber}`)
+    if (pr.state !== 'open') throw new Error(`PR ${prNumber} is not open`)
     const sha = pr.head.sha
 
     await githubApiRequest(context, await getToken(), 'PATCH', `/repos/${owner}/${repo}/git/refs/heads/main`, {

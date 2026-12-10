@@ -685,6 +685,7 @@ module.exports = async (context, req) => {
                         git_artifacts_x86_64_workflow_run_id: workFlowRunIDs['x86_64'],
                         git_artifacts_i686_workflow_run_id: workFlowRunIDs['i686'],
                         git_artifacts_aarch64_workflow_run_id: workFlowRunIDs['aarch64'],
+                        pr_comment_url: commentURL
                     }
                 )
 

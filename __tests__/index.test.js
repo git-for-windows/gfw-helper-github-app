@@ -94,7 +94,9 @@ let mockGitHubApiRequest = vi.fn((
         html_url: snapshotCommentURL
     }
     if (method === 'GET' && requestPath.endsWith('/comments/654321')) return {
-        body: 'The `release-git` workflow run [was started](https://github.com/git-for-windows/git-for-windows-automation/actions/runs/54321)'
+        body: 'The `release-git` workflow run [was started](https://github.com/git-for-windows/git-for-windows-automation/actions/runs/54321)',
+        issue_url: 'https://api.github.com/repos/git-for-windows/git/issues/765',
+        user: { login: 'a-member' }
     }
     if (method === 'POST' && requestPath.endsWith('/reactions')) return {
         id: `new-reaction-${payload.content}`
@@ -171,7 +173,7 @@ let mockGitHubApiRequest = vi.fn((
         head: { sha: 'dee501d15' }
     }
     if (method === 'GET' && requestPath.endsWith('/pulls/765')) return {
-        head: { sha: 'c0ffee1ab7e' }
+        head: { sha: 'c0ffee1ab7e' }, state: 'open'
     }
     if (method === 'GET' && requestPath.endsWith('/pulls/69')) return {
         head: { sha: '59d71150a6ee93ab954221c43ca86f8eafe68ddc'}
@@ -355,16 +357,7 @@ mockRequire(
     mockGetInstallationIDForRepo
 )
 
-let mockSearchIssues = vi.fn((_context, searchTerms) => {
-    if (searchTerms.indexOf('release-git') > 0) return [{
-        number: 765,
-        author_association: 'MEMBER',
-        text_matches: [{
-            object_url: 'https://api.github.com/repos/git-for-windows/git/issues/comments/654321'
-        }]
-    }]
-    return []
-})
+let mockSearchIssues = vi.fn(() => [])
 mockRequire('../GitForWindowsHelper/search', {
     searchIssues: mockSearchIssues
 })
@@ -1679,7 +1672,8 @@ The \`release-git\` workflow run [was started](dispatched-workflow-release-git.y
     expect(dispatchedWorkflows[0].payload.inputs).toEqual({
         git_artifacts_x86_64_workflow_run_id: "8664",
         git_artifacts_i686_workflow_run_id: "686",
-        git_artifacts_aarch64_workflow_run_id: "64"
+        git_artifacts_aarch64_workflow_run_id: "64",
+        pr_comment_url: context.req.body.comment.html_url
     })
 })
 
@@ -1694,6 +1688,7 @@ test('a completed `release-git` run updates the `main` branch in git-for-windows
         },
         workflow_run: {
             id: 54321,
+            display_title: 'Release Git for Windows (requested in https://github.com/git-for-windows/git/pull/765#issuecomment-654321)',
             path: '.github/workflows/release-git.yml',
             conclusion: 'success',
             event: 'workflow_dispatch',
@@ -1710,8 +1705,8 @@ test('a completed `release-git` run updates the `main` branch in git-for-windows
             headers: undefined,
             status: undefined
         })
-        expect(mockGitHubApiRequest).toHaveBeenCalledTimes(4)
-        expect(mockGitHubApiRequest.mock.calls[3].slice(1)).toEqual([
+        expect(mockGitHubApiRequest).toHaveBeenCalledTimes(5)
+        expect(mockGitHubApiRequest.mock.calls[4].slice(1)).toEqual([
             'installation-access-token',
             'PATCH',
             '/repos/git-for-windows/git/git/refs/heads/main', {
@@ -1723,6 +1718,33 @@ test('a completed `release-git` run updates the `main` branch in git-for-windows
         context.log.mock.calls.forEach(e => console.log(e[0]))
         throw e;
     }
+})
+
+test('a completed `release-git` run without PR comment URL leaves `main` alone', async () => {
+    const context = makeContext({
+        action: 'completed',
+        repository: {
+            full_name: 'git-for-windows/git-for-windows-automation'
+        },
+        sender: {
+            login: 'a-member'
+        },
+        workflow_run: {
+            id: 54321,
+            display_title: 'Release Git for Windows',
+            path: '.github/workflows/release-git.yml',
+            conclusion: 'success',
+            event: 'workflow_dispatch',
+            head_branch: 'main',
+        }
+    }, {
+        'x-github-event': 'workflow_run'
+    })
+
+    await index(context, context.req)
+    expect(context.res.status).toBe(500)
+    expect(context.res.body).toEqual(`No PR comment URL in the run name 'Release Git for Windows'`)
+    expect(mockGitHubApiRequest.mock.calls.some(c => c[2] === 'PATCH')).toBe(false)
 })
 
 test('three completed artifact builds trigger an upload-snapshot', async () => {
