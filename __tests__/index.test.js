@@ -64,6 +64,7 @@ const dispatchedWorkflows = []
 const snapshotCommentURL = 'https://github.com/git-for-windows/git/' +
     'pull/6468#issuecomment-6048048886'
 const snapshotMergeSHA = 'b601e0ecdf258ebee673c55cbd3df7639449f1f7'
+const snapshotHeadSHA = '0123456789abcdef0123456789abcdef01234567'
 const snapshotTagRunURL = 'https://github.com/git-for-windows/' +
     'git-for-windows-automation/actions/runs/37695668511'
 const snapshotVersion = 'v2.56.0.windows.2-3-gb601e0ecdf-20261007222622'
@@ -162,9 +163,12 @@ let mockGitHubApiRequest = vi.fn((
         head: { sha: 'c8edb521bdabec14b07e9142e48cab77a40ba339' }
     }
     if (method === 'GET' && requestPath.endsWith('/pulls/6468')) return {
-        head: { sha: 'deadbeef' },
+        head: { sha: snapshotHeadSHA },
         merge_commit_sha: snapshotMergeSHA,
         mergeable: true
+    }
+    if (method === 'GET' && requestPath.endsWith(`/commits/${snapshotMergeSHA}`)) return {
+        parents: [{ sha: 'base' }, { sha: snapshotHeadSHA }]
     }
     if (method === 'GET' && requestPath.endsWith('/pulls/4328')) return {
         head: { sha: 'this-will-be-rc2' }
@@ -1555,6 +1559,64 @@ testIssueComment('/snapshot', {
                 '[was started](dispatched-workflow-tag-git.yml) ' +
                 `for merge commit ${snapshotMergeSHA}`
         }
+    )
+})
+
+testIssueComment({ note: 'prankster PR without SHA', comment: '/snapshot' }, {
+    issue: {
+        number: 6468,
+        user: { login: 'a-prankster' },
+        pull_request: {
+            html_url: 'https://github.com/git-for-windows/git/pull/6468'
+        }
+    }
+}, async context => {
+    expect(await index(context, context.req)).toBeUndefined()
+    expect(context.res.status).toEqual(500)
+    expect(dispatchedWorkflows).toHaveLength(0)
+    expect(mockGitHubApiRequest).toHaveBeenCalledWith(
+        expect.anything(),
+        'installation-access-token',
+        'POST',
+        '/repos/git-for-windows/git/issues/6468/comments',
+        { body: expect.stringMatching(` run \`/snapshot ${snapshotHeadSHA}\`\\.$`) }
+    )
+})
+
+testIssueComment({ note: 'reviewed tip of a prankster PR', comment: `/snapshot ${snapshotHeadSHA}` }, {
+    comment: { html_url: snapshotCommentURL },
+    issue: {
+        number: 6468,
+        user: { login: 'a-prankster' },
+        pull_request: {
+            html_url: 'https://github.com/git-for-windows/git/pull/6468'
+        }
+    }
+}, async context => {
+    expect(await index(context, context.req)).toBeUndefined()
+    expect(context.res.status).toBeUndefined()
+    expect(dispatchedWorkflows).toHaveLength(1)
+    expect(dispatchedWorkflows[0].payload.inputs.rev).toEqual(snapshotMergeSHA)
+})
+
+testIssueComment({ note: 'outdated tip of a prankster PR', comment: `/snapshot ${'f'.repeat(40)}` }, {
+    issue: {
+        number: 6468,
+        user: { login: 'a-prankster' },
+        pull_request: {
+            html_url: 'https://github.com/git-for-windows/git/pull/6468'
+        }
+    }
+}, async context => {
+    expect(await index(context, context.req)).toBeUndefined()
+    expect(context.res.status).toEqual(500)
+    expect(dispatchedWorkflows).toHaveLength(0)
+    expect(mockGitHubApiRequest).toHaveBeenCalledWith(
+        expect.anything(),
+        'installation-access-token',
+        'POST',
+        '/repos/git-for-windows/git/issues/6468/comments',
+        { body: `The tip of PR #6468 is ${snapshotHeadSHA}, not ${'f'.repeat(40)}` }
     )
 })
 

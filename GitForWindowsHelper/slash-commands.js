@@ -63,12 +63,15 @@ module.exports = async (context, req) => {
     }
 
     // Builds run the PR's code in jobs that have access to secrets
-    const checkPRAuthorPermissions = async () => {
+    const checkPRAuthorPermissions = async (headSHA) => {
         const author = req.body.issue.user.login
         if (!await hasWritePermission(author)) await refuse(
             `@${author} has no write permissions in ${owner}/${repo}, ` +
             `therefore I will not build this PR. Please open a PR with ` +
-            `the reviewed commits yourself and run \`${command}\` there.`
+            `the reviewed commits yourself and run \`${command}\` there.` +
+            (headSHA
+                ? ` Alternatively, review the PR up to and including its tip and then run \`/snapshot ${headSHA}\`.`
+                : '')
         )
     }
 
@@ -415,7 +418,8 @@ module.exports = async (context, req) => {
             return `I edited the comment: ${answer.html_url}`
         }
 
-        if (command === '/snapshot') {
+        const snapshotMatch = command.match(/^\/snapshot(?: ([0-9a-f]{40}))?$/)
+        if (snapshotMatch) {
             if (owner !== activeOrg
              || repo !== 'git'
              || !req.body.issue.pull_request
@@ -424,8 +428,6 @@ module.exports = async (context, req) => {
             }
 
             await checkPermissions()
-            await checkPRAuthorPermissions()
-            await thumbsUp()
 
             const githubApiRequest = require('./github-api-request')
             const pr = await githubApiRequest(
@@ -438,6 +440,26 @@ module.exports = async (context, req) => {
             if (!rev || pr.mergeable === false) {
                 throw new Error(`PR #${issueNumber} is not mergeable`)
             }
+
+            // The commenter vouches for this PR tip
+            const reviewedSHA = snapshotMatch[1]
+            if (!reviewedSHA) await checkPRAuthorPermissions(pr.head.sha)
+            else {
+                if (pr.head.sha !== reviewedSHA) {
+                    await refuse(`The tip of PR #${issueNumber} is ${pr.head.sha}, not ${reviewedSHA}`)
+                }
+                // The merge commit might not yet reflect the latest push
+                const merge = await githubApiRequest(
+                    context,
+                    await getToken(),
+                    'GET',
+                    `/repos/${owner}/${repo}/commits/${rev}`
+                )
+                if (merge.parents?.[1]?.sha !== reviewedSHA) {
+                    await refuse(`The merge commit ${rev} does not merge ${reviewedSHA}; please try again later`)
+                }
+            }
+            await thumbsUp()
 
             const { queueCheckRun, updateCheckRun } = require('./check-runs')
             const tagGitCheckRunTitle = `Snapshot @${rev}`
