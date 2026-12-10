@@ -43,7 +43,7 @@ in `git-for-windows-automation`.
 
 ## Critical Contracts with git-for-windows-automation
 
-This App is the counterpart to `git-for-windows-automation`. Two contracts
+This App is the counterpart to `git-for-windows-automation`. Three contracts
 must stay in sync across both repositories:
 
 1. **Workflows are dispatched by filename.** Renaming a workflow there
@@ -76,8 +76,31 @@ must stay in sync across both repositories:
      `For details, see [this run](<.../actions/runs/<id>>)` to recover the
      dispatched workflow run id.
 
+3. **`release-git.yml`'s run name identifies the release PR.** Its
+   `run-name` ends in `(requested in <pr_comment_url>)`.
+   `finalize-g4w-release.js` parses that from the completed run's
+   `display_title`, then checks that the comment exists, was written by
+   someone with write access, and links to that very run.
+
 Changing any of these without updating `git-for-windows-automation` will
 break the automation.
+
+### Pass the requesting comment's URL, never search
+
+Do not use GitHub's Search API to find the PR or issue that a workflow run
+belongs to: its index lags, so such lookups regularly fail. Pass the URL
+of the slash-command comment instead, as `pr_comment_url` (`tag-git.yml`,
+`git-artifacts.yml`, `release-git.yml`) or `issue_comment_url`
+(`open-pr.yml`). The workflows declare these inputs; GitHub rejects
+dispatches with undeclared inputs as well as dispatches that omit required
+ones (HTTP 422), so deploy both sides back to back.
+
+### Do not build pranksters' PRs
+
+`/snapshot` and `/git-artifacts` build the PR's code in jobs that hold
+code-signing credentials and the App's private key. Therefore, they
+require the PR author to have write access, unless a maintainer vouches
+for the reviewed PR tip via `/snapshot <full SHA>`.
 
 ## Slash Commands
 
@@ -91,7 +114,7 @@ Implemented in `slash-commands.js`; documented for users in `README.md`.
 | `/updpkgsums` | build-extra, MINGW-packages, MSYS2-packages PRs | Dispatches `updpkgsums.yml` to refresh PKGBUILD checksums |
 | `/deploy [<package>]` | build-extra, MINGW-packages, MSYS2-packages PRs | Dispatches one or more `build-and-deploy.yml` runs to build & deploy Pacman packages |
 | `/synchronize-sdks` | any G4W repo | Dispatches `sync.yml` in each `git-sdk-*` repo |
-| `/snapshot` | git PRs | Builds a snapshot from the PR merge commit (no upload) |
+| `/snapshot [<sha>]` | git PRs | Builds a snapshot from the PR merge commit (no upload) |
 | `/git-artifacts` | git PRs | Builds all release artifacts |
 | `/release` | git PRs | Publishes the artifacts as a GitHub Release |
 
