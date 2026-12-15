@@ -96,7 +96,6 @@ const missingMinTTYURL = 'https://raw.githubusercontent.com/git-for-windows/pacm
 const bogus32BitMSYS2RuntimeURL = 'https://raw.githubusercontent.com/git-for-windows/pacman-repo/refs/heads/i686/msys2-runtime-3.4.9-1-i686.pkg.tar.xz'
 const bogus64BitMSYS2RuntimeURL = 'https://raw.githubusercontent.com/git-for-windows/pacman-repo/refs/heads/x86_64/msys2-runtime-3.3-3.3.7-1-x86_64.pkg.tar.xz'
 const missingOpenSSHURL = 'https://raw.githubusercontent.com/git-for-windows/pacman-repo/refs/heads/i686/openssh-9.5p1-1-i686.pkg.tar.xz'
-const missingBashURL = 'https://raw.githubusercontent.com/git-for-windows/pacman-repo/refs/heads/x86_64/bash-5.2.020-1-x86_64.pkg.tar.xz'
 const missingMINGW32GCMURL = 'https://raw.githubusercontent.com/git-for-windows/pacman-repo/refs/heads/i686/mingw-w64-i686-git-credential-manager-3.0.2-1-any.pkg.tar.xz'
 const missingMINGW64GCMURL = 'https://raw.githubusercontent.com/git-for-windows/pacman-repo/refs/heads/x86_64/mingw-w64-x86_64-git-credential-manager-3.0.2-1-any.pkg.tar.xz'
 const missingUCRT64GCMURL = 'https://raw.githubusercontent.com/git-for-windows/pacman-repo/refs/heads/x86_64/mingw-w64-ucrt-x86_64-git-credential-manager-3.0.2-1-any.pkg.tar.xz'
@@ -107,7 +106,6 @@ const mockDoesURLReturn404 = vi.fn(url => [
     bogus32BitMSYS2RuntimeURL,
     bogus64BitMSYS2RuntimeURL,
     missingOpenSSHURL,
-    missingBashURL,
     missingMINGW32GCMURL,
     missingMINGW64GCMURL,
     missingUCRT64GCMURL
@@ -253,6 +251,11 @@ test('getMissingDeployments()', async () => {
     expect(await getMissingDeployments('msys2-runtime', '3.4.9')).toEqual([])
     expect(await getMissingDeployments('msys2-runtime-3.3', '3.3.7')).toEqual([])
     expect(await getMissingDeployments('openssh', '9.5.P1')).toEqual([missingOpenSSHURL])
-    expect(await getMissingDeployments('bash', '5.2.20')).toEqual([missingBashURL])
     expect(await getMissingDeployments('mingw-w64-git-credential-manager', '3.0.2')).toEqual([missingUCRT64GCMURL])
+})
+
+test('Bash release notes do not require downstream deployments', async () => {
+    mockDoesURLReturn404.mockClear()
+    expect(await getMissingDeployments('bash', '5.2.20')).toEqual([])
+    expect(mockDoesURLReturn404).not.toHaveBeenCalled()
 })

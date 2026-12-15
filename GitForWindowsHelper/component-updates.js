@@ -190,13 +190,13 @@ const pacmanRepositoryURLs = (package_name, version, architectures) =>
     })
 
 const getMissingDeployments = async (package_name, version) => {
+    // The SDKs pick up Bash updates from MSYS2.
+    if (package_name === 'bash') return []
+
     // MinTTY is at epoch 1, which is part of Pacman's versioning scheme
     if (package_name === 'mintty') version = `1~${version}`
     // The `openssh` version looks like this: 9.1p1. But the website calls it 9.1_P1
     if (package_name === 'openssh') version = version.replace(/[_.]P/, 'p')
-    // The `bash` version has its patch-level zero-padded to three digits
-    if (package_name === 'bash') version = version.replace(/\d+$/, n => n.padStart(3, '0'))
-
     const architectures = ['i686', 'x86_64']
     if (['msys2-runtime', 'mingw-w64-git-credential-manager'].includes(package_name)) architectures.shift()
     else if (package_name === 'msys2-runtime-3.3') architectures.pop()
@@ -218,11 +218,7 @@ const getMissingDeployments = async (package_name, version) => {
         urls.push(...pacmanRepositoryURLs(package_name, version, mingwArchitectures))
     } else {
         urls.push(...pacmanRepositoryURLs(
-            package_name,
-            version,
-            package_name === 'bash'
-                ? architectures.filter(e => e !== 'i686')
-                : architectures
+            package_name, version, architectures
         ))
     }
     const { doesURLReturn404 } = require('./https-request')
