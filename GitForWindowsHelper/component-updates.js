@@ -63,7 +63,6 @@ const is32BitOnlyPackage = package_name => [
 ].includes(package_name)
 
 const isPackageMaintained = package_name => [
-    'bash',
     'git-extra',
     'git-for-windows-keyring',
     'msys2-runtime',

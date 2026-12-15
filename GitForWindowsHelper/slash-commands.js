@@ -112,7 +112,8 @@ module.exports = async (context, req) => {
             const openPR = async (package_name, packageType) => {
                 const upstreamRepo = isMSYSPackage(package_name)
                     ? 'MSYS2-packages' : 'MINGW-packages'
-                if (upstream) {
+                // Bash's pkgver is computed; open-pr.yml checks its version.
+                if (upstream && package_name !== 'bash') {
                     const url = 'https://raw.githubusercontent.com/msys2/' +
                         `${upstreamRepo}/master/${package_name}/PKGBUILD`
                     const { fetchHTML } = require('./https-request')

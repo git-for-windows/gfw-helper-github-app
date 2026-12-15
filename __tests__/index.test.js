@@ -409,7 +409,7 @@ The MINGW workflow run [was started](dispatched-workflow-open-pr.yml)`
 })
 
 for (const packageName of [
-    'heimdal', 'libcbor', 'libfido2', 'mingw-w64-pcre2'
+    'bash', 'heimdal', 'libcbor', 'libfido2', 'mingw-w64-pcre2'
 ]) {
     testIssueComment({
         comment: '/open pr', note: `${packageName} upstream`
@@ -424,7 +424,7 @@ for (const packageName of [
             ? 'MINGW-packages' : 'MSYS2-packages'
         await index(context, context.req)
         expect(context.res.status).toBeUndefined()
-        expect(mockFetchHTML.mock.calls.map(c => c[0])).toEqual([
+        expect(mockFetchHTML.mock.calls.map(c => c[0])).toEqual(packageName === 'bash' ? [] : [
             `https://raw.githubusercontent.com/msys2/${upstreamRepo}` +
                 `/master/${packageName}/PKGBUILD`
         ])
@@ -1201,7 +1201,8 @@ for (const [command, packageName, repo] of [
     ['/deploy libcbor', 'mingw-w64-libcbor', 'MINGW-packages'],
     ['/deploy', 'gnutls', 'MSYS2-packages'],
     ['/deploy gnupg', 'gnupg', 'MSYS2-packages'],
-    ['/deploy libkbsa', 'libkbsa', 'MSYS2-packages']
+    ['/deploy libkbsa', 'libkbsa', 'MSYS2-packages'],
+    ['/deploy bash', 'bash', 'MSYS2-packages']
 ]) {
     testIssueComment({
         comment: command, note: `${packageName} unmaintained`
